@@ -1,0 +1,155 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+
+.stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+canvas {
+  position: absolute;
+  inset: 0 0 32px;
+  width: 100%;
+  height: calc(100% - 32px);
+  touch-action: none;
+  outline: none;
+  cursor: default;
+}
+canvas.pan {
+  cursor: grab;
+}
+canvas.grabbing {
+  cursor: grabbing;
+}
+canvas.place {
+  cursor: crosshair;
+}
+canvas.delete {
+  cursor: not-allowed;
+}
+.hud,
+.hint,
+.error,
+.toast {
+  position: absolute;
+  background: var(--toolbar);
+  border: 1px solid var(--card-edge);
+  border-radius: 9px;
+  box-shadow: 0 4px 14px #01071422;
+  font-size: 12px;
+  padding: 3px;
+}
+.hud:empty {
+  display: none;
+}
+.hud .btn {
+  height: 30px;
+  min-width: 30px;
+  padding: 0 6px;
+  font-size: 12px;
+}
+.hud .btn svg {
+  width: 16px;
+  height: 16px;
+}
+.top-left {
+  left: 15px;
+  top: 36px;
+}
+.top-right {
+  right: 16px;
+  top: 36px;
+  gap: 3px;
+}
+.zoom {
+  bottom: 49px;
+  right: 16px;
+  gap: 2px;
+}
+.zoom .divider {
+  margin: 0 3px;
+  height: 16px;
+}
+.zoom button:nth-child(2) {
+  font-variant-numeric: tabular-nums;
+  min-width: 48px;
+}
+.hint,
+.error {
+  left: 50%;
+  transform: translateX(-50%);
+  top: 37px;
+  padding: 8px 14px;
+  pointer-events: none;
+  text-align: center;
+  max-width: 66%;
+}
+.error {
+  top: 90px;
+  color: #ff7c7c;
+  font-size: 14px;
+}
+.empty {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.empty svg {
+  width: 44px;
+  height: 44px;
+  stroke-width: 1.2;
+}
+kbd {
+  border-radius: 3px;
+  border: 1px solid var(--muted);
+  color: var(--weak);
+  padding: 1px 4px;
+  margin-left: 5px;
+  font-size: 11px;
+}
+.scale {
+  position: absolute;
+  bottom: 58px;
+  left: 21px;
+  line-height: 10px;
+  height: 6px;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  padding-bottom: 5px;
+  border: 1px solid var(--muted);
+  border-top: 0;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 11px;
+  pointer-events: none;
+}
+footer {
+  position: absolute;
+  inset: auto 0 0;
+  gap: 19px;
+  white-space: nowrap;
+  height: 32px;
+  background: var(--footer);
+  border-top: 1px solid var(--line);
+  font-size: 11.5px;
+  color: var(--muted);
+  padding: 0 16px;
+  overflow: hidden;
+}
+footer i {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  background: var(--gold);
+  border-radius: 50%;
+  margin-right: 8px;
+}
+footer .ready {
+  background: #3fd6a6;
+  box-shadow: 0 0 6px #3fd6a645;
+}
+.coords {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}

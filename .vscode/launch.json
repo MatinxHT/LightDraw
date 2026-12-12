@@ -2,29 +2,12 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Debug LightDraw Desktop",
-      "type": "coreclr",
+      "name": "LightDraw Web",
+      "type": "chrome",
       "request": "launch",
-      "preLaunchTask": "build LightDraw Desktop",
-      "program": "${workspaceFolder}/src/LightDraw.Desktop/bin/Debug/net11.0/LightDraw.dll",
-      "args": [],
-      "cwd": "${workspaceFolder}/src/LightDraw.Desktop",
-      "stopAtEntry": false
-    },
-    {
-      "name": "Debug LightDraw Browser",
-      "type": "blazorwasm",
-      "request": "attach",
-      "browser": "chrome",
-      "projectPath": "${workspaceFolder}/src/LightDraw.Browser/LightDraw.Browser.csproj",
-      "cwd": "${workspaceFolder}/src/LightDraw.Browser",
-      "url": "http://127.0.0.1:8765/",
-      "preLaunchTask": "prepare LightDraw Browser",
-      "postDebugTask": "stop LightDraw Browser",
-      "browserConfig": {
-        "userDataDir": "${workspaceFolder}/.vscode/.browser-profile",
-        "cleanUp": "wholeBrowser"
-      }
+      "url": "http://localhost:5173",
+      "webRoot": "${workspaceFolder}",
+      "preLaunchTask": "LightDraw dev"
     }
   ]
 }

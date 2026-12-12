@@ -1,0 +1,97 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+
+.workspace {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+aside {
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex-shrink: 0;
+  z-index: 3;
+}
+.left {
+  width: var(--side);
+  border-right: 1px solid var(--line);
+}
+.right {
+  width: var(--right);
+  border-left: 1px solid var(--line);
+}
+.panel-head {
+  height: 49px;
+  flex-shrink: 0;
+  gap: 9px;
+  padding: 0 var(--pad);
+  border-bottom: 1px solid var(--line);
+  font-weight: 600;
+}
+.panel-head .btn {
+  margin-left: auto;
+  color: var(--muted);
+  margin-right: -7px;
+}
+.panel-head svg {
+  width: 16px;
+}
+.panel-body {
+  overflow: auto;
+  min-height: 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--card-edge) transparent;
+}
+.left .panel-body {
+  padding: 0 14px 18px;
+}
+h3 {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 550;
+  letter-spacing: 0.35px;
+}
+.left section h3 {
+  margin: clamp(10px, 1.7vh, 18px) 2px 8px;
+}
+.palette {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.palette button {
+  height: clamp(54px, calc((100dvh - 341px) / 7), 79px);
+  background: var(--card);
+  border: 1px solid var(--card-edge);
+  border-radius: 8px;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--weak);
+  font-size: 12px;
+}
+.palette button:hover {
+  color: var(--text);
+  background: var(--hover);
+  border-color: var(--muted);
+}
+.palette button[aria-pressed='true'] {
+  color: var(--text);
+  background: var(--tint);
+  border-color: var(--accent);
+}
+.glyph,
+.palette .glyph {
+  width: 30px;
+  height: 26px;
+}
+.en .palette span {
+  white-space: normal;
+  line-height: 1.04;
+  font-size: 11.5px;
+}
+.left .subtext {
+  margin-top: 20px;
+}

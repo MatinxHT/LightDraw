@@ -1,3 +1,4 @@
 {
-  "csharp.wasm.debug.useVSDbg": false
+  "rust-analyzer.linkedProjects": ["engine/Cargo.toml"],
+  "files.watcherExclude": { "**/engine/target/**": true }
 }

@@ -1,54 +1,94 @@
-# LightDraw User Guide
+# LightDraw user guide
 
-[Back to README](../README.en.md) | [中文](guide.md)
+[Open LightDraw](https://lightdraw.martinphysics.club/) · [Back to README](../README.en.md) · [简体中文](guide.md)
 
-## Choose an edition
+LightDraw runs in your browser. Switch between **Optics**, **Electrostatics** and **Magnetostatics** at the top. Each canvas keeps its own scene, view and undo history when you switch. Save each scene you want to keep before closing the page.
 
-The browser edition provides optics, electrostatics and magnetostatics canvases. Switch between them at the top; each scene retains its edits. A desktop browser with a viewport of at least 920 × 600 px is recommended. Open a compatible `.lightdraw.json` file to load a scene; saving a scene or exporting the canvas downloads a scene file or a PNG image.
+## Try three experiments
 
-The desktop edition will no longer receive regular updates; future development will focus on the browser edition. After extracting a portable package from GitHub Releases, run `LightDraw.exe` on Windows, open `LightDraw.app` on macOS, or run `./LightDraw` on Linux. The macOS package is not notarized by Apple, so you may need to allow it in system settings on first launch. Linux requires a desktop environment and the Avalonia/Skia system dependencies.
+Each canvas starts with an editable example. Select an element, change one value in **Properties** and watch the canvas. Undo the change to compare the two results. Click the scene name in the toolbar to open **Examples** and reload a scene.
 
-## Usage
+### Where does each colour come into focus?
 
-| Action | Effect |
+1. Open **Lens dispersion** in **Optics**. A parallel beam on the left separates into blue, green and red rays after passing through the lens. The vertical line on the right is a screen.
+2. Select the convex lens. Keep the example's focal length of 280 mm and dispersion level of 6. Blue light focuses closest to the lens and red light farthest away. With **Grid** on, the three horizontal coordinates are approximately 91, 175 and 259 mm.
+3. Change **Dispersion** from **Normal** to **Anomalous**. The red and blue focal points swap places while the green one stays put. Choose **None** to see one yellow beam converge at x = 175 mm.
+
+### How do field lines change for charges of the same sign?
+
+In the **Electric dipole** example in **Electrostatics**, field lines run from the positive red charge on the left towards the negative blue charge on the right. Select the right charge and change its value from −1 nC to 1 nC. Both charges are now positive. Watch how the lines between them bend outwards. In **Parallel plates**, drag the plates closer together to compare field lines in the middle and near the edges.
+
+### What happens when one current reverses?
+
+In the **Opposing currents** example in **Magnetostatics**, the left current points towards you and the right current points away. Select the right wire and change its current from −1 A to 1 A. Both currents now point the same way. Observe the field lines between the wires. Open **Planar loop** to see a magnetic field perpendicular to the canvas.
+
+## Start from a blank canvas
+
+Choose **New blank scene** to clear the current canvas. Select a tool from **Elements**. Point sources, charges and vertical wires take one click. For other elements, click once, move the pointer to preview the geometry, then click a second time to finish. Press `Esc` to cancel. The new element is automatically selected and the tool returns to **Select and move**.
+
+| Tool | Placement and settings |
 | --- | --- |
-| Theme dropdown to the left of the top language selector | Instantly switch between dark/light themes across all windows; default is light (white canvas + pale blue UI); dark uses warm graphite panels, charcoal canvas, and champagne-colored selection accents |
-| Language dropdown at the top | Switch interface text between Simplified Chinese and English |
-| About | View the version, simulation methods, project repository, license, and acknowledgements; shown in a window on desktop and an in-page panel in the browser |
-| Select the pan tool and drag with left mouse button | Pan the canvas |
-| Move or adjust components | Dragging on blank space pans; click any component to select it, then drag the first anchor to translate; drag the white point located 100 mm along the orthogonal direction to rotate around a fixed origin; all lengths are edited in the property panel, and ray paths refresh in real time while dragging |
-| Properties of a selected element | Edit its name, coordinates, and applicable optical parameters; group or ungroup elements and set the primary element of a group |
-| Temporarily hide an element | Select an optical element and check **Temporarily hide**. The element remains visible on the canvas but is excluded from ray tracing, so rays pass through it |
-| Delete a component | Click a light source, mirror, beam splitter, screen, aperture, grating, or lens to delete; after deletion, the tool automatically returns to pan mode |
-| Hold right mouse button while using any drawing tool and drag | Temporarily pan the canvas |
-| Scroll mouse wheel | Zoom centered at the current cursor position |
-| Monochromatic point source | Single click to place; default wavelength is 580 nm with uniform 360° emission; after selection you can edit wavelength and emission spread, and rotate beam direction with the white rotation handle |
-| Monochromatic parallel source | Click twice to define the emission segment; default wavelength is 580 nm and rays emit parallel to the segment normal; wavelength is editable after selection |
-| Composite point source | Single click to place; composed of equal-strength 450/550/650 nm components, rendered yellow before dispersion; geometric editing is the same as monochromatic point source |
-| Composite parallel source | Click twice to define the emission segment; composed of equal-strength 450/550/650 nm components, rendered yellow before dispersion; geometric editing is the same as monochromatic parallel source |
-| Plane mirror / plane beam splitter / screen / aperture / reflection grating / convex lens / concave lens | First click sets start point, second click sets length and orientation, then the tool returns to pan mode; beam splitter preserves 50% intensity in both transmitted and reflected branches; rays stop when they hit a screen; reflection grating generates propagating diffraction orders by wavelength and groove density |
-| Ideal concave spherical mirror / ideal convex spherical mirror | First click sets mirror vertex (first anchor), second click sets center of curvature (second anchor), direction, and initial radius; default central angle is 180°. During editing, the second anchor on canvas changes direction only and does not stretch radius; the property panel directly edits two anchor coordinates, central angle, radius, and focal length. When radius or focal length changes, the first anchor stays fixed, second anchor moves along current axis, and `f = R/2` is always enforced; concave/convex mirrors only reflect on the side facing/taking the opposite of the curvature center respectively |
-| Concave grating | Same interaction as ideal concave spherical mirror: first click sets grating vertex, second click sets curvature center, direction, and radius; defaults: 180° central angle and 600 lines/mm. It only accepts rays incident from the concave side and generates diffraction orders on the local tangent plane using the reflection grating equation |
-| Esc | Cancel placement of the current object |
-| Reset scene | Clear all light sources and optical components, restoring a blank scene |
-| Fit to window | Restore default viewport range |
-| Ray density | Adjust the number of generated rays per source in real time |
-| Open scene / Save scene | Read/write `.lightdraw.json` scene files |
-| Export canvas | Export the current canvas as a PNG; choose a save location on desktop or download it directly in the browser |
+| Point source, Color point | Click to place. Point sources emit in all directions by default. Reduce the spread and rotate the source to aim a fan of rays |
+| Parallel beam, Color beam | Click the two ends of the emitting segment. Rays travel perpendicular to it. For a beam pointing right, click the lower end first, then directly above it |
+| Convex lens, Concave lens | Click the two ends. A convex lens converges a parallel beam and a concave lens spreads it out. New lenses have a 300 mm focal length |
+| Mirror, Beam splitter | Click the two ends of the surface. A splitter sends half the incident intensity into each of the reflected and transmitted beams |
+| Concave mirror, Convex mirror, Curved grating | Click the vertex, then the centre of curvature. Their separation gives the radius. The paraxial focal length has half that magnitude. The concave side faces the centre and the convex side faces away |
+| Screen, Aperture | Click the two ends. A screen stops incoming rays. An aperture leaves an adjustable central opening |
+| Grating | Click the two ends. Plane and curved gratings both let you set the groove density, initially 600 lines/mm |
+| Charge, Plate | Click once for a point charge in nC. Click the two ends of a plate and set its potential in V. Use 0 V for a grounded plate |
+| Wire, Vertical wire | For a wire in the plane, positive current flows from the first click to the second. Click once for a perpendicular wire with positive current pointing out of the canvas |
+| Loop, Vertical loop | Click the centre and then a point on the circle. The second point also sets the orientation of a vertical loop. Current is measured in A. Change its sign to reverse direction |
 
-## Edit protection and scene documents
+Use **Spectrum** to switch between **Mono** and **Composite**. Monochromatic sources start at 580 nm. **Color point** and **Color beam** combine equal amounts of 450, 550 and 650 nm light. They appear yellow before dispersion. To separate the colours, direct a **Color beam** at a convex lens with dispersion enabled or at a grating.
 
-All three scenes in both editions share a document toolbar:
+## Edit and navigate
 
-- Undo/redo retains the last 100 completed edits. A drag is one edit; text properties commit on Enter or focus loss. Creating, deleting, grouping, renaming and hiding elements can all be undone. A new edit clears the redo branch.
-- The unsaved marker compares scene content with the last successful save. Returning to saved content clears it. Pan, zoom and display density are not document edits.
-- Opening, resetting and closing offer Save, Don’t save and Cancel when needed. Cancelled or failed saves preserve the current scene. Reset is undoable; opening another scene starts fresh history.
-- Closing the main window or quitting reviews every simulation window before any closes. Cancelling any review keeps all windows open.
-- Use Ctrl+Z, Ctrl+Shift+Z / Ctrl+Y, Ctrl+S and Ctrl+O; use ⌘ on macOS. Text fields retain their own text undo/redo.
-- Local files are fully serialized and written to a temporary file before replacement. Other storage providers may not support atomic replacement.
+The **Elements** panel is on the left, with **Properties** and **Scene** on the right. Close the panels to make room on the canvas. Use the buttons in the upper corners of the canvas to reopen them. On small screens, you can also switch panels using **Elements** and **Properties** at the bottom.
 
-The browser registers a native page-leave warning while any scene is dirty. The browser controls when it appears. Saving initiates a download; the application cannot confirm that it ultimately reaches disk. History lasts for the current session; automatic saving and crash recovery are not included.
+| Goal | Action |
+| --- | --- |
+| Select and move | Use **Select and move**, then drag the element itself. If elements overlap, select one by name in the **Scene** list on the right. Double-click its name to return to **Properties** |
+| Rotate and resize | Drag the white handle at the end of the dashed line to rotate. Set precise coordinates, angles, lengths and radii in **Properties**. Press `Enter` or leave the field to apply a value. Press `Esc` to discard the current input |
+| Select multiple elements | Hold `Shift` and click each element to add or remove it. Hold `Shift` and drag from empty space to add all elements fully inside the box |
+| Group optical elements | Select several elements and choose **Group**. Click any member to select the group and move the members together. Use **Primary** to set the pivot for rotation. Choose **Ungroup** to edit them individually |
+| Compare optical paths | Turn on **Bypass optics**. The selected components fade and rays pass through them. Light sources stay active |
+| Delete | Press `Delete` to remove the entire selection. To remove just one element, choose **Erase** and click it |
+| Pan | Drag empty space in selection mode or choose **Pan**. While placing an element, drag with the right mouse button to pan |
+| Zoom | Scroll to zoom around the pointer. Click the zoom percentage to return to 100% or choose **Fit view** to bring the elements back into view |
+| Adjust the display | Toggle **Grid** and **Labels** at the top right of the canvas. Use the toolbar slider or number field to adjust **Ray density**, **Field lines** or **Field density** |
 
-Electrostatic and magnetostatic `.lightdraw.json` files use `sceneType` values `electrostatic` and `magnetostatic`, respectively, with independent `dataVersion: 1` formats. Open each in its corresponding window. All source geometry, physical parameters and names are preserved. Optical files retain version 14 and support valid versions 1–13.
+LightDraw starts in light mode. Click the moon or sun to switch themes. Your browser remembers your choice. Click the globe to switch between Simplified Chinese and English. Click the LightDraw logo or question mark for help.
 
-Imports are limited to 16 MiB and 10,000 elements per collection. Invalid entries, duplicate optical IDs, non-finite numbers, numbers with magnitude above 10⁹ and zero-length elements are rejected before replacing a scene.
+### Position elements precisely
+
+For line elements, X and Y locate the midpoint and **Angle** measures the direction from the first endpoint to the second. Spherical mirrors and curved gratings use the vertex instead. Adjust the **Radius** or **Focal length**, or expand **Curvature center** to enter its coordinates. For repeatable rotations, set **Step** and click the clockwise or counterclockwise button.
+
+### Read the canvas
+
+Coordinates and lengths use millimetres. Positive Y points down in optics and up in both field simulations. Arrows on field lines show field direction. In magnetostatics, `·` points towards you and `×` points away. Symbols inside the wire circles indicate current. Smaller dots and crosses across the canvas indicate the magnetic field.
+
+## Save, open and export
+
+- Set the **Scene name** under **Scene**. **Save scene** downloads the current scene as a `.lightdraw.json` file. Keep it to continue editing or share an editable experiment. Check that the download finishes in your browser.
+- **Open scene** loads a file into the matching canvas. Switch to the correct simulation first. LightDraw reads optics files from versions 1–14 and version 1 electrostatics and magnetostatics files. Files may be up to 16 MiB. Invalid or mismatched files leave the current scene intact. Opening a file successfully starts a fresh undo history.
+- **Export PNG** downloads a picture of the canvas for use in a lesson. Set the zoom, grid and labels, then wait for **Ready**. The image has twice the canvas width and height and omits the selection handles. Save the scene separately to keep your edits.
+- Each canvas remembers up to 100 edits. A drag counts as one edit. A new edit clears the redo history. You can undo clearing the canvas. Panning, zooming and changes to density leave the scene content unchanged.
+- A dot next to a canvas name indicates unsaved edits. Before starting a blank scene, opening a file or loading an example, choose **Save**, **Discard** or **Cancel**. The unsaved marker disappears when you return to the last saved content. Your browser may warn you before leaving. Closing the page loses any unsaved edits and the undo history.
+
+## Keyboard shortcuts
+
+On macOS use `⌘` in place of `Ctrl`. In a text field, undo and redo apply to the text you are editing.
+
+| Action | Shortcut |
+| --- | --- |
+| Open a scene | `Ctrl+O` |
+| Save the active scene | `Ctrl+S` |
+| Undo | `Ctrl+Z` |
+| Redo | `Ctrl+Shift+Z` or `Ctrl+Y` |
+| Select and move, Pan | `V`, `H` |
+| Move the selection 1 mm | Arrow keys |
+| Move the selection 10 mm | `Shift` + arrow keys |
+| Remove the selection | `Delete` or `Backspace` |
+| Cancel placement and return to selection mode | `Esc` |
+
+The simulations are designed for classroom demonstrations. Sampling density and computation limits affect large scenes. See the [technical reference](technical.en.md) for methods, limits and file formats.

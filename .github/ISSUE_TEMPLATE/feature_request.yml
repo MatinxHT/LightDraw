@@ -1,0 +1,22 @@
+name: 功能建议或教学案例 / Feature request or classroom example
+description: 提出改进建议或分享课堂实验。 / Suggest an improvement or share a classroom experiment.
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: 教学目标或使用需求 / Learning goal or need
+      description: 想演示什么现象，或解决什么问题？ / What would you like to demonstrate or improve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建议或实验步骤 / Proposal or experiment
+      description: 描述起始场景、要调整的参数和预期现象。 / Describe the starting scene, what you would change and what you expect to observe.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: 补充材料 / Supporting material
+      description: 可附原创场景或参考出处。请移除学生个人信息。 / Share an original scene or reference if useful. Remove student information first.

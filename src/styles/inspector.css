@@ -1,0 +1,290 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+
+.right .panel-head {
+  gap: 20px;
+}
+.panel-head button[aria-pressed] {
+  font-size: 14px;
+  height: 100%;
+  gap: 7px;
+  color: var(--muted);
+  position: relative;
+}
+.panel-head button[aria-pressed='true'] {
+  color: var(--text);
+}
+.panel-head button[aria-pressed='true']:after {
+  content: '';
+  height: 2px;
+  background: var(--blue);
+  position: absolute;
+  inset: auto 0 -1px;
+}
+.identity {
+  gap: 10px;
+  padding: 17px var(--pad);
+  border-bottom: 1px solid var(--line);
+}
+.item-icon {
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+  background: var(--card);
+  border: 1px solid var(--card-edge);
+  border-radius: 8px;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+}
+.identity .btn {
+  margin: -4px -7px -4px auto;
+  color: var(--muted);
+}
+.identity .btn:hover {
+  color: #f36b77 !important;
+}
+.identity .btn svg {
+  width: 16px;
+}
+.identity .field {
+  flex: 1;
+  min-width: 0;
+}
+.identity .field > span:first-child {
+  display: none;
+}
+.identity .field .inputbox {
+  width: 100%;
+  background: none;
+  border-color: transparent;
+}
+.identity .inputbox input {
+  padding: 0 3px;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+}
+.inputbox,
+.density input[type='number'],
+select,
+.outline,
+.step button {
+  height: 33px;
+  border: 1px solid var(--card-edge);
+  border-radius: 6px;
+  background: var(--input);
+}
+.inputbox input {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: none;
+  outline: none;
+  padding: 0 9px;
+  color: var(--text);
+  text-align: right;
+}
+.inputbox input:focus {
+  outline: none;
+}
+.inputbox:hover,
+.identity .field .inputbox:hover {
+  border-color: var(--muted);
+}
+.inputbox:focus-within,
+.identity .field .inputbox:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--tint);
+}
+.inputbox:has(:invalid) {
+  border-color: #ff6474;
+}
+.inputbox small,
+.minor small {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.inputbox small {
+  padding-right: 10px;
+  white-space: nowrap;
+}
+.section,
+.visibility,
+.group-edit,
+.layers {
+  border-bottom: 1px solid var(--line);
+  padding: 17px var(--pad);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.section h3 {
+  color: var(--text);
+  font-weight: 600;
+  font-size: 13px;
+  margin-bottom: 2px;
+}
+.field,
+.minor,
+.visibility label {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  align-items: center;
+  color: var(--weak);
+  font-size: 13px;
+}
+.minor {
+  margin: 0 0 -5px;
+  justify-content: start;
+}
+.field .inputbox,
+.field select {
+  width: 54%;
+  max-width: 100%;
+}
+.coords-fields {
+  gap: 9px;
+}
+.coords-fields .field {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.coords-fields .field > span:first-child {
+  position: absolute;
+  left: 10px;
+  color: var(--muted);
+  font-size: 12px;
+  pointer-events: none;
+}
+.coords-fields .inputbox {
+  width: 100%;
+}
+.coords-fields input {
+  padding-left: 22px;
+}
+select {
+  padding: 0 7px;
+  color: var(--text);
+}
+.field.level {
+  min-height: 32px;
+}
+.level input {
+  width: 39%;
+  margin-left: auto;
+}
+output {
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  text-align: right;
+  min-width: 18px;
+}
+.step {
+  gap: 5px;
+}
+.step .field {
+  flex: 1;
+  min-width: 0;
+}
+.step .inputbox {
+  width: 65px;
+}
+.step .btn {
+  min-width: 32px;
+  width: 32px;
+  color: var(--weak);
+  background: var(--card);
+}
+.step svg {
+  width: 15px;
+}
+.expand {
+  font-size: 12px;
+  color: var(--muted);
+  justify-content: start;
+  gap: 6px;
+}
+.expand:hover {
+  color: var(--accent);
+}
+.expand svg {
+  width: 14px;
+}
+.expand[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.visibility {
+  gap: 5px;
+  border: 0;
+}
+.visibility input {
+  margin: 0;
+  appearance: none;
+  background: var(--card-edge);
+  width: 32px;
+  height: 18px;
+  border-radius: 9px;
+  padding: 3px;
+  cursor: pointer;
+}
+.visibility input:checked {
+  background: var(--blue);
+}
+.visibility input:before {
+  content: '';
+  display: block;
+  width: 12px;
+  height: 12px;
+  border-radius: 100%;
+  background: #fff;
+  box-shadow: 0 1px 3px #00102a25;
+  transition: transform 0.14s;
+}
+.visibility input:checked:before {
+  transform: translateX(14px);
+}
+.subtext,
+.colors {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 0;
+  line-height: 1.65;
+}
+.layers button {
+  justify-content: start;
+  gap: 12px;
+}
+.layers button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.layers .glyph {
+  width: 24px;
+  height: 22px;
+}
+.layers .field {
+  display: block;
+}
+.layers .inputbox {
+  width: 100%;
+  margin-top: 6px;
+}
+.layers input {
+  text-align: left;
+}
+.nothing,
+.empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 16px;
+  margin: 50px 14px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}

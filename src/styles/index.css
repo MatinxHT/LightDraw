@@ -1,0 +1,10 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+
+@import './base.css';
+@import './header-toolbar.css';
+@import './workspace.css';
+@import './inspector.css';
+@import './canvas.css';
+@import './overlays.css';
+@import './responsive.css';
+@import './density-slider.css';

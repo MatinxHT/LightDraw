@@ -1,213 +1,185 @@
-# LightDraw Technical Reference
+# LightDraw technical reference
 
-[Back to README](../README.en.md) | [中文](technical.md)
+[Back to README](../README.en.md) · [User guide](guide.en.md) · [简体中文](technical.md)
 
-## Building and Releasing
+## Build and deploy
 
-### Requirements
+LightDraw is a static web application. React and TypeScript handle editing and rendering. The Rust simulation engine runs as WebAssembly in a Web Worker. Files and simulation data stay in the browser.
 
-- The project targets .NET 11. Local builds and the release workflow use .NET SDK 11.0.100 or a stable patch in the same feature band, as specified by `global.json`.
-- Desktop runtime: Windows 10/11, macOS, or Linux with X11/Wayland support
-- Before building the browser edition locally, run `dotnet workload install wasm-tools` from the repository root.
+### Local development
 
-### Automated GitHub Releases
+Install npm, rustup and Node.js. We recommend Node.js 24 as specified in [`.node-version`](../.node-version). The development and test dependencies support `^22.12.0 || ^24.0.0 || >=26.0.0`. Run these commands from the repository root.
 
-The `.github/workflows/release.yml` workflow runs on pushes to `master` and reads the `MAJOR.MINOR.PATCH` version from `<Version>` in `Directory.Build.props` (for example, `0.7.3`). If that version has not been published, it builds and creates a Release titled `0.7.3`, automatically creating the associated `v0.7.3` tag. No manual tagging is needed; the app and archives use the same version.
-
-To publish subsequent versions, update `<Version>`, commit, and push to `master`. If the version is already public, the workflow successfully skips building and publishing without replacing assets. You can also select `master` under Actions → Release desktop → Run workflow, with no version input required; the workflow must be on the default branch before its first manual run.
-
-| Platform | Release assets |
-| --- | --- |
-| Windows x64 / ARM64 | `LightDraw-<version>-win-x64.zip` / `LightDraw-<version>-win-arm64.zip` |
-| macOS Apple Silicon | `LightDraw-<version>-osx-arm64.tar.gz` (contains `LightDraw.app`) |
-| Linux x64 / ARM64 | `LightDraw-<version>-linux-x64.tar.gz` / `LightDraw-<version>-linux-arm64.tar.gz` |
-
-Each archive includes the .NET runtime, license, and documentation, with a separate `.sha256` checksum file. Extract and run `LightDraw.exe` on Windows, open `LightDraw.app` on macOS, or run `./LightDraw` on Linux. Linux still requires a desktop environment and Avalonia/Skia system dependencies. The macOS app is ad-hoc signed and is not Apple-notarized; its first launch may require permission in System Settings.
-
-Each runner packages files on its temporary disk and uploads directly to a draft Release. The release becomes public only after all five builds succeed and all assets are present. Failures leave the draft available for retrying failed jobs in the original workflow run. If an existing draft or tag targets another commit, the workflow stops to avoid mixing builds from different commits; rerun the original workflow or bump the project version. No Actions artifacts or dependency caches are used, so these storage quotas are not consumed. Actions execution time remains subject to the repository's GitHub billing rules.
-
-### Microsoft Store bundle
-
-On Windows with the Windows SDK 10.0.26100.0 packaging tools installed, run from the repository root:
-
-```powershell
-.\scripts\Package-MsixBundle.ps1
+```bash
+npm ci
+npm run dev
 ```
 
-The script reads the project version from `Directory.Build.props`, publishes self-contained Release builds for x64 and ARM64, and combines them into `artifacts/msix/<version>/MartinHungChiho.LightDraw-<version>.msixbundle`. Use `-Version 0.7.3` to override both the application and package version. Each build uses a fresh staging directory to exclude obsolete published files.
+`npm run dev` compiles the Rust crate before starting Vite. Open the local URL printed in the terminal. After editing Rust, run `npm run wasm` in a second terminal and reload the page. Vite updates React components automatically.
 
-Manually upload the `.msixbundle` on the Partner Center Packages page. The bundle retains the project's Store identity and publisher and has no local test signature; Microsoft Store signs it for distribution.
+[`rust-toolchain.toml`](../rust-toolchain.toml) selects stable Rust (1.90 or later), the `wasm32-unknown-unknown` target, rustfmt and Clippy for this repository. The first build may download the toolchain or components. If the compiler is too old, run `rustup show active-toolchain` to check for an environment or directory override. If stable itself is outdated, run `rustup update stable`. For a missing Wasm target, run `rustup target add wasm32-unknown-unknown --toolchain stable`.
 
-## Scene File Format
+Before running browser tests, generating screenshots or benchmarking the browser for the first time, run `npx playwright install chromium`. You can also set `PLAYWRIGHT_CHANNEL=chrome` to use an existing Chrome installation.
 
-Scenes are UTF-8 JSON and use `dataVersion` for schema versioning. The current version is `14`, and versions `1` through `13` are still readable. All world coordinates, lengths, openings, radii, and focal lengths use millimeters (`mm`):
+| Command | Purpose |
+| --- | --- |
+| `npm test` | Run Rust unit tests, compile Wasm and use Vitest to exercise scene files and the real Wasm interface |
+| `npm run check` | Run `npm run format:check`, TypeScript type checking, Rust formatting checks and Clippy |
+| `npm run format` | Apply Prettier to TypeScript, TSX, CSS, scripts and project configuration |
+| `npm run build` | Compile release Wasm, check types and bundle the static site |
+| `npm run preview` | Serve the most recent build over HTTP |
+| `npm run test:e2e` | Test the production build in Playwright. Run `npm run build` first. See [test setup](../tests/README.md) |
+| `npm run screenshots` | Generate the Chinese and English README screenshots |
+| `npm run bench`, `npm run bench:browser` | Measure Wasm computation and browser interaction respectively. See [performance results](performance.en.md) |
+
+### Browser requirements
+
+Serve the app over HTTP or HTTPS. Opening `index.html` directly from the filesystem can block module or worker loading. Use a browser with JavaScript enabled and support for WebAssembly, module workers and Canvas 2D. The editor also uses `ResizeObserver`, `Array.prototype.findLast` and native `<dialog>` elements. The [browser benchmarks](performance.en.md) ran in Chrome 158. Local end-to-end tests use Chromium or Chrome.
+
+### Cloudflare Pages
+
+| Setting | Value |
+| --- | --- |
+| Production branch | `master` |
+| Root directory | Repository root |
+| Build command | `bash scripts/build-cloudflare-pages.sh` |
+| Build output directory | `artifacts/cloudflare-pages/wwwroot` |
+
+Run [the same script](../scripts/build-cloudflare-pages.sh) locally to reproduce the Pages build. It checks Node.js and npm, installs rustup, stable Rust and the Wasm target as needed, then installs locked dependencies and builds the site. It checks the HTML, Wasm, license notices and source archive. Cloudflare Pages builds and deploys directly from `master` through its Git integration. Tests and benchmarks run separately on the developer’s machine.
+
+The [packaging script](../scripts/package-source.mjs) creates `source.zip` from the sources used for this build. Extract it, enter the `LightDraw` directory and run the same Pages command to rebuild the site. The About dialog links to the source archive, [GPL version 3](../LICENSE) and third-party licenses. The archive is downloaded only on request.
+
+Deploy the entire output directory, preserving paths from `index.html` to the hashed JavaScript, CSS, Worker and Wasm files. If the page opens without simulation results, check the Worker and `.wasm` requests in the browser network panel. The Wasm response should have the `application/wasm` media type. If it contains HTML, check the output directory and rewrite rules.
+
+## Architecture and data flow
+
+1. React manages interaction, document history and the canvas on the main thread. [`src/scene/scene.ts`](../src/scene/scene.ts) converts between the separate arrays in scene files and the editor's single list of elements.
+2. [`src/simulation/simulation.worker.ts`](../src/simulation/simulation.worker.ts) imports the URL of `engine/target/wasm32-unknown-unknown/release/lightdraw.wasm` through Vite, then loads the module with the browser WebAssembly API. [`src/simulation/engine.ts`](../src/simulation/engine.ts) calls the exported functions.
+3. `engine/src/lib.rs` decodes each input record into an `Element`. `optics.rs` traces rays and `fields/` computes electric and magnetic fields. Run `cargo test --manifest-path engine/Cargo.toml --locked` to test the engine in isolation.
+4. The Worker transfers the numerical result to the main thread for drawing. Panning and zooming change only the mapping from world coordinates to the screen. Separate canvas layers let the editor redraw selections and placement previews independently.
+
+[`useSimulation.ts`](../src/simulation/useSimulation.ts) keeps one request in flight and only the latest pending edit. When the element count stays the same, the editor compares object references. It sends only the changed rows and their indices if fewer than half the elements changed. For example, dragging one of three elements sends one row. Dragging one charge in a dipole sends both rows. A density change alone reuses the existing rows. The first request, a different element count or a previous failure requires the full input. The Worker applies updates in order.
+
+See the [performance checks](../tests/README.md#performance) for the two benchmark scripts and the [performance report](performance.en.md) for results.
+
+### Wasm interface
+
+Rust owns both buffers. `prepare(count)` reserves space for up to 100,000 elements and returns the starting byte offset of the input. The caller writes 20 values per element through a `Float64Array`, covering type, geometry, state and physical parameters. Names, IDs and groups stay in the editor. When adding an element type, update `kinds` in `src/scene/model.ts`, the encoder in `src/simulation/engine.ts` and the decoder in `engine/src/lib.rs` together. Extend the [Wasm interface tests](../tests/kernel.test.ts) to cover the new type.
+
+`simulate(mode, density)` takes mode `0` for optics, `1` for electrostatics or `2` for magnetostatics. It returns the number of `f64` values in the output. `output()` returns the starting byte offset. Since Wasm memory can grow during the calculation, read the memory buffer again and copy the results before starting another simulation.
+
+| Record | Layout |
+| --- | --- |
+| Ray segment | `[x₁, y₁, x₂, y₂, display wavelength, relative intensity]` |
+| Field line | `[point count n, x₁, y₁, …, xₙ, yₙ]` in the direction of the field |
+| Normal magnetic field | `[0, x, y, Bz]` with `Bz` in teslas |
+
+An empty result means there is nothing to draw. Invalid input or a field scene exceeding the solver limits yields `[NaN]`, which the Worker translates to an error state.
+
+## Scene files
+
+A `.lightdraw.json` file contains UTF-8 JSON. `scene.name` holds the scene name. A point is an object with `x` and `y` coordinates. Distances use millimetres and angles use degrees. Include each required array even when empty (`[]`). Optional arrays default to empty.
+
+| Scene | `sceneType` | Accepted `dataVersion` | Saved version | Required arrays in `scene` |
+| --- | --- | --- | --- | --- |
+| Geometric optics | Omitted or `"optical"` on input, omitted on save | 1–14 | 14 | `lightSources`, `mirrors` |
+| Electrostatics | `"electrostatic"` | 1 | 1 | `charges` |
+| Magnetostatics | `"magnetostatic"` | 1 | 1 | `conductors` |
+
+Files are limited to 16 MiB and each element array to 10,000 entries. Numeric values must be finite and at most 10⁹ in absolute value. Segments must be longer than 10⁻⁶ mm. The reader checks scene type, version, geometry and optical IDs. **Simulation limits are separate from file limits** and are listed below. When changing the meaning of a field, increase the version for that scene type and provide a migration path and regression tests for older files.
+
+### Geometric optics
+
+A parallel beam of composite light passes through a converging lens in this example. Use it to check the direction of dispersion and the three focal lengths.
 
 ```json
 {
   "dataVersion": 14,
   "scene": {
-    "name": "Double Mirror Reflection Demo",
-    "lightSources": [
-      {
-        "position": { "x": -300, "y": 20 },
-        "directionDegrees": -8,
-        "spreadDegrees": 38,
-        "wavelengthNanometers": 580,
-        "spectrum": "monochromatic"
-      }
-    ],
-    "mirrors": [
-      {
-        "start": { "x": 40, "y": -170 },
-        "end": { "x": 105, "y": 165 }
-      }
-    ],
-    "concaveSphericalMirrors": [
-      {
-        "vertex": { "x": 0, "y": 0 },
-        "centerOfCurvature": { "x": 100, "y": 0 },
-        "arcAngleDegrees": 180
-      }
-    ],
-    "convexSphericalMirrors": [
-      {
-        "vertex": { "x": 0, "y": 160 },
-        "centerOfCurvature": { "x": 100, "y": 160 },
-        "arcAngleDegrees": 120
-      }
-    ],
-    "beamSplitters": [
-      {
-        "start": { "x": 120, "y": -100 },
-        "end": { "x": 220, "y": 0 }
-      }
-    ],
-    "screens": [
-      {
-        "start": { "x": 300, "y": -170 },
-        "end": { "x": 300, "y": 165 }
-      }
-    ],
-    "apertures": [
-      {
-        "start": { "x": 180, "y": -170 },
-        "end": { "x": 180, "y": 165 },
-        "openingSize": 60
-      }
-    ],
-    "lenses": [
-      {
-        "start": { "x": 210, "y": -120 },
-        "end": { "x": 210, "y": 120 },
-        "kind": "convex",
-        "focalLength": 300,
-        "dispersionMode": "normal",
-        "dispersionLevel": 5
-      }
-    ],
-    "reflectionGratings": [
-      {
-        "start": { "x": 240, "y": -170 },
-        "end": { "x": 240, "y": 165 },
-        "grooveDensityLinesPerMillimeter": 600
-      }
-    ],
-    "concaveGratings": [
-      {
-        "vertex": { "x": 360, "y": 0 },
-        "centerOfCurvature": { "x": 460, "y": 0 },
-        "arcAngleDegrees": 120,
-        "grooveDensityLinesPerMillimeter": 600
-      }
-    ]
+    "name": "Dispersion",
+    "lightSources": [{
+      "kind": "parallelLine",
+      "position": { "x": -250, "y": 60 },
+      "end": { "x": -250, "y": -60 },
+      "directionDegrees": 0,
+      "spectrum": "composite"
+    }],
+    "mirrors": [],
+    "lenses": [{
+      "start": { "x": 0, "y": -100 },
+      "end": { "x": 0, "y": 100 },
+      "kind": "convex",
+      "focalLength": 300,
+      "dispersionMode": "normal",
+      "dispersionLevel": 5
+    }]
   }
 }
 ```
 
-Field notes:
+| Array | Geometry and parameters |
+| --- | --- |
+| `lightSources` | `position` locates a point source or the start of a line source. `kind` defaults to `point`. A `parallelLine` also needs `end`. `directionDegrees` sets the emission direction. `spreadDegrees` sets the fan angle of a point source and defaults to 360° |
+| `mirrors`, `beamSplitters`, `screens` | `start` and `end` define the finite segment of a plane mirror, beam splitter or screen |
+| `apertures` | `start` and `end` define the outer segment. `openingSize` sets the central opening width |
+| `concaveSphericalMirrors`, `convexSphericalMirrors` | `vertex` and `centerOfCurvature` determine the radius `R` by their separation. `arcAngleDegrees` defaults to 180°. The magnitude of the paraxial focal length is `R/2` |
+| `reflectionGratings`, `concaveGratings` | Use segment geometry for a plane grating and concave mirror geometry for a curved grating. `grooveDensityLinesPerMillimeter` defaults to 600 |
+| `lenses` | `start` and `end` define a thin lens. `kind` is `convex` or `concave`. `focalLength` is the magnitude of the reference focal length, initially 300 mm for new lenses. `dispersionMode` defaults to `none`. `dispersionLevel` ranges from 0 to 10 and defaults to 5 |
 
-- `dataVersion`: schema version for future data migration.
-- `scene.name`: display name of the scene.
-- `lightSources[].position`: light source position in world coordinates.
-- `directionDegrees`: central emission direction in degrees. In move/edit mode, the second anchor of point sources and line elements is the white rotation point 100 mm from the first anchor; for concave/convex spherical mirrors, the second anchor remains the center of curvature.
-- `spreadDegrees`: fan emission angle in degrees.
-- `wavelengthNanometers`: wavelength in nanometers. Monochromatic sources default to 580 nm, and user-edited values are saved and directly used in grating equations. Composite sources use 550 nm as a reference in scene data, while actual dispersion uses fixed equal-strength 450/550/650 nm components.
-- `spectrum`: spectrum type; `monochromatic` for monochromatic source, `composite` for composite source. Old scenes without this field are loaded as monochromatic.
-- `kind`: source type, `point` or `parallelLine`; line sources also store an `end` point.
-- `mirrors[].start/end`: two endpoints of a finite line-segment mirror.
-- `concaveSphericalMirrors[].vertex`: mirror vertex (first anchor) of a concave spherical mirror; `centerOfCurvature` is the curvature center (second anchor), and the distance between them is the curvature radius; `arcAngleDegrees` is the central angle. Focal length is automatically derived by `f = R/2`.
-- `convexSphericalMirrors[]`: same fields as concave spherical mirrors, but the effective reflective surface is on the side opposite the curvature center.
-- `beamSplitters[].start/end`: two endpoints of a planar beam splitter; transmitted and reflected branches each keep 50% of incident intensity.
-- `screens[].start/end`: two endpoints of a finite screen; rays terminate immediately on hit.
-- `apertures[].start/end`: two endpoints of outer aperture segments; `openingSize` is the central opening size.
-- `reflectionGratings[].start/end`: two endpoints of a reflection grating; `grooveDensityLinesPerMillimeter` is groove density (lines/mm).
-- `concaveGratings[]`: concave gratings; geometric meaning of `vertex`, `centerOfCurvature`, and `arcAngleDegrees` matches ideal concave spherical mirrors, with `grooveDensityLinesPerMillimeter` for groove density.
-- `lenses[].start/end`: two endpoints of thin lenses, plus `kind` and `focalLength`. Default reference focal length for new convex/concave lenses is 300 mm; converging/diverging behavior is determined by `kind`. `dispersionMode` can be `none`, `normal`, or `anomalous` (achromatic, normal dispersion, anomalous dispersion). `dispersionLevel` ranges 0–10 with default 5, active only in dispersion modes. Old scenes missing these fields migrate to `none` and `5`.
-- Optical elements can store a custom `name` and `isTemporarilyHidden`. When the latter is `true`, the element is still drawn but ignored during ray tracing. A scene can also contain `groups` with member and primary element IDs. Older scenes without these fields remain readable.
+Optical elements can include `id`, `name` and `isTemporarilyHidden`. Hidden elements stay visible on the canvas and are skipped during tracing. The reader fills in missing IDs and names and rejects duplicate non-empty IDs. Each entry in `groups` records `id`, `name`, `memberIds` and `primaryMemberId`. A group must retain at least two valid members after removing dangling references. Each element belongs to at most one group.
 
-For dispersive lenses, use 550 nm green-light focal length as `f₀`. Let `t = clamp((λ - 550) / 100, -1, 1)` and `s = dispersionLevel × 0.05`. Normal dispersion uses `f(λ) = f₀ × (1 + st)`, anomalous dispersion uses `f(λ) = f₀ × (1 - st)`. Therefore, with normal dispersion blue has shorter focal length and red has longer focal length (reversed for anomalous). At level 5 and base focal length 300 mm, focal lengths at 450/550/650 nm are 225/300/375 mm in normal dispersion. Composite light is split into three equal-strength components at its first hit on a dispersive lens; later lenses continue using each component wavelength without re-splitting.
+#### Ray paths
 
-Reflection gratings use the tangential wave-vector form of the grating equation. Convert wavelength from nm to mm first: `λ(mm) = λ(nm) × 10⁻⁶`, then solve propagating orders with `sin βₘ = sin α + mλ/d`, where `d` is grating spacing. For concave gratings, a local normal–tangent frame is built from spherical normal and its perpendicular direction at each hit point, then the same equation is applied. Thus, zeroth order reflects like a spherical mirror and keeps geometric focusing behavior `f = R/2`. Only orders 0, ±1, ±2, and ±3 are traced. Monochromatic light always uses user-set true wavelength for diffraction-angle calculations; render color is chosen by nearest reference wavelength: 390 nm purple, 450 nm blue, 550 nm green, 580 nm yellow, 650 nm red, so default 580 nm appears yellow. If target wavelength is exactly between two references, 580 nm yellow is treated as system center and the candidate closer to 580 nm is chosen. Composite light is rendered yellow before splitting; its non-dispersed zeroth order also remains one yellow mixed beam. Only ±1/±2/±3 orders split fixed 450/550/650 nm components and render them as blue/green/red while calculating angles by their own wavelengths. Initial component intensity ratio is 1:1:1; zeroth-order intensity is 90% of incident mixed beam, each ±1 component is 50% of its corresponding incident component, each ±2 is 25%, and each ±3 is 10%. A global line-segment cap is also applied to control interactive performance.
+Each ray interacts with the nearest active surface. Concave mirrors reflect only on the side facing the centre of curvature. Convex mirrors reflect on the opposite side. Screens and opaque portions of apertures stop rays. Splitters divide incident intensity equally between reflected and transmitted rays. Each path allows 12 interactions. A ray with no hit extends 2,400 mm. A simulation can output up to 100,000 segments, with a budget of 16 million bounding box and surface tests combined. The UI warns when the simulation reaches either limit via the `capped()` export.
 
-When evolving the file format, `dataVersion` should be incremented and an explicit migrator should be provided. Do not silently change meanings of existing fields.
+Small scenes use a direct search. With at least 64 active surfaces, the tracer builds a bounding volume hierarchy (BVH) when density reaches 96 or it has traced 96 segments. Traversal prioritizes the closer subtree and skips regions that cannot improve the current hit. Arc bounds include endpoints and interior coordinate extrema. Ties preserve the same surface priorities and document order as direct search.
 
-## Technical Architecture
+#### Spectrum and dispersion
 
-```text
-LightDraw
-├─ assets
-│  └─ app-store          Version-controlled app store posters
-├─ docs                  User guide and technical reference
-├─ src/LightDraw.Core
-│  ├─ Geometry           Vectors and foundational geometry types
-│  ├─ Scene              Platform-independent scene models
-│  ├─ Simulation         Ray generation, intersection, and reflection
-│  ├─ Electromagnetics   Electrostatic/magnetostatic models and simulators
-│  └─ Persistence        Versioned JSON scene read/write
-├─ src/LightDraw.Rendering.Skia
-│  ├─ Optics             Optical canvas, scene editing, and Skia rendering
-│  ├─ Electrostatics     Interactive electrostatic canvas
-│  └─ Magnetostatics     Interactive magnetostatic canvas
-├─ src/LightDraw.Desktop
-│  ├─ Views              Avalonia desktop windows and layouts
-│  ├─ ViewModels         Main interface state and commands shared by both editions
-│  ├─ Services           Local file selection, scene storage, and localization
-│  └─ Assets             In-app branding and icon assets
-└─ src/LightDraw.Browser
-   ├─ Views              Avalonia browser interface and About panel
-   ├─ Services           Browser file selection, downloads, and scene storage
-   └─ wwwroot            WebAssembly entry point, scripts, and static assets
+`spectrum` defaults to `monochromatic` and `wavelengthNanometers` to 580. A `composite` source stores a 550 nm reference and represents equal-strength components at 450, 550 and 650 nm. Mixed light appears yellow. A dispersive lens splits a composite beam once. Each component keeps its own wavelength through subsequent lenses.
+
+Let `t = clamp((λ − 550) / 100, −1, 1)` and `s = 0.05 × dispersionLevel`. Normal dispersion (`normal`) uses `f(λ) = f₀(1 + st)`. Anomalous dispersion (`anomalous`) uses `f(λ) = f₀(1 − st)`. The reference `f₀` corresponds to 550 nm and the minimum calculated focal length is 1 mm. In the example, blue, green and red light focus at `x = 225, 300, 375 mm` respectively. Mode `none` or level 0 disables dispersion.
+
+#### Diffraction
+
+Reflection gratings solve `sin βₘ = sin α + mλ/d` along the tangent at the hit point. Convert the actual wavelength `λ` from nanometres to millimetres and take `d` as the reciprocal of the groove density. Curved gratings use the local spherical normal. Only propagating orders among 0, ±1, ±2 and ±3 are traced. Order 0 reflects specularly and preserves the mixed spectrum. Higher orders use each component's wavelength individually. The relative intensity factors for absolute orders 0 through 3 are 0.9, 0.5, 0.25 and 0.1. They control visual contrast and cannot predict total energy efficiency.
+
+### Electrostatics
+
+```json
+{
+  "dataVersion": 1,
+  "sceneType": "electrostatic",
+  "scene": {
+    "charges": [{ "position": { "x": -100, "y": 0 }, "chargeNanocoulombs": 1 }],
+    "plates": [{
+      "start": { "x": 100, "y": -150 },
+      "end": { "x": 100, "y": 150 },
+      "potentialVolts": 0
+    }]
+  }
+}
 ```
 
-Dependency direction is:
+`charges` records `position` and `chargeNanocoulombs`. `plates` records `start`, `end` and `potentialVolts`. The potential reference is zero at infinity. In the example a grounded plate sits to the right of a positive point charge.
 
-```text
-LightDraw.Core ← LightDraw.Rendering.Skia ← LightDraw.Desktop / LightDraw.Browser
+The solver divides the plates into at most 256 panels in total. It enforces the specified potentials at panel midpoints and uses Gaussian elimination with partial pivoting to calculate induced charges. It superposes the Coulomb fields of point and induced charges, then integrates the normalized field with fourth-order Runge–Kutta steps. Each line has up to 700 steps with samples 7 mm apart. In smooth regions far from the sources the solver combines steps and uses cubic Hermite interpolation between samples. Sharp turns reduce the step size. The engine accepts up to 512 active point charges and 256 plates.
+
+### Magnetostatics
+
+```json
+{
+  "dataVersion": 1,
+  "sceneType": "magnetostatic",
+  "scene": {
+    "conductors": [],
+    "verticalConductors": [{ "position": { "x": 0, "y": 0 }, "currentAmperes": 1 }]
+  }
+}
 ```
 
-`LightDraw.Core` does not reference Avalonia, SkiaSharp, Windows API, or macOS API, so it can be tested independently and is already reused by the browser edition. The browser edition also reuses all three simulation canvases, scene ViewModels, and the localization service; browser-specific code handles file selection and downloads. The root `assets/app-store` directory holds version-controlled store graphics. Build, publish, and package outputs are not version controlled.
+`conductors` uses `start` and `end` for finite straight wires in the plane. `verticalConductors` uses `position` for infinite wires perpendicular to the canvas. `planarLoops` and `verticalLoops` use `center` and `radius`. For a vertical loop, `angleDegrees` specifies the direction of the intersection between the loop plane and the canvas. All four types store signed `currentAmperes`. Changing the sign reverses the field direction.
 
-### Editor and Tests
+In-plane currents produce signed samples of the normal component `Bz`. The solver uses the analytic Biot–Savart integral for a straight segment and 96 midpoint samples for each circular loop. A 5 mm core radius limits singularities near conductors. The single perpendicular wire above produces concentric circles. For multiple perpendicular wires, marching squares extracts contours of the vector potential `Az`. With vertical loops present, fourth-order Runge–Kutta integration traces the combined in-plane field. Symmetric pairs of points share the same contribution. A table with cubic Hermite interpolation accelerates that quadrature outside the wire core. Near the core, the solver uses direct integration. Across both orientations, the engine accepts up to 256 active wires and 32 active loops.
 
-The optical editor is split into partial files for placement, selection, groups, properties, transforms, dragging, deletion and geometry. Normalization and history are independent Core components, and all three document workflows share `SceneDocumentViewModel<T>`.
-
-Run the regression checks, including Avalonia Headless window integration tests:
-
-```bash
-dotnet run --project tests/LightDraw.Tests
-```
-
-See [tests/README.md](../tests/README.md) for coverage and manual checks.
-
-### Simulation and Rendering
-
-`RayTracer` computes scenes into UI-agnostic ray segment collections. `OpticalCanvas` obtains the current SkiaSharp canvas inside Avalonia custom draw operations, merges segments into paths, and draws in batches. Only data is passed between simulation and rendering layers, making it easier to add background computation, cancellation tokens, spatial indexing, and pluggable simulation engines in the future.
-
-## Design Principles
-
-- **Teaching first**: interactions and terminology should favor classroom demonstration over engineering-software-style parameter overload.
-- **Compute/UI separation**: core algorithms should not depend on desktop frameworks.
-- **Cross-platform consistency**: avoid unnecessary platform-specific APIs.
-- **Scalable performance**: prioritize batched computation and batched rendering for large ray counts.
-- **Migratable formats**: all persisted data has explicit versioning.
-- **Community co-building**: major behavior changes require tests, docs, and clear commit messages.
+All three models are intended for classroom demonstrations. Sampling density, near-source approximations and computation limits affect the results in complex scenes.

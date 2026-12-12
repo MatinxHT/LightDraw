@@ -1,213 +1,185 @@
 # 光绘课堂技术参考
 
-[返回首页](../README.md) | [English](technical.en.md)
+[返回首页](../README.md) · [使用参考](guide.md) · [English](technical.en.md)
 
-## 构建与发布
+## 构建与部署
 
-### 环境要求
+LightDraw 是静态 Web 应用。React 和 TypeScript 负责编辑和绘制，Rust 编译成 WebAssembly，在浏览器的 Web Worker 中计算光路和场线。打开场景、运行模拟和导出文件都在本地完成。
 
-- 项目面向 .NET 11。本地构建和发布工作流使用 `global.json` 指定的 .NET SDK 11.0.100 或同一功能带的正式补丁版；
-- 桌面版运行环境：Windows 10/11、macOS，或支持 X11/Wayland 的 Linux；
-- 本地构建浏览器版前，在仓库根目录运行 `dotnet workload install wasm-tools`。
+### 开发环境
 
-### GitHub Release 自动发布
+安装 npm、rustup 和 Node.js。推荐使用 [`.node-version`](../.node-version) 指定的 Node.js 24。开发和测试依赖支持的范围为 `^22.12.0 || ^24.0.0 || >=26.0.0`。从仓库根目录运行以下命令。
 
-工作流 `.github/workflows/release.yml` 在推送到 `master` 时自动运行，从 `Directory.Build.props` 的 `<Version>` 读取 `主版本.次版本.修订版本`（例如 `0.7.3`）。该版本尚未发布时，自动构建并创建 Release，名称为 `0.7.3`，关联标签 `v0.7.3` 由工作流自动创建，无需手动打标签；应用和压缩包使用相同版本号。
-
-以后发布新版本，只需修改 `<Version>`，提交并推送到 `master`。如果该版本已经公开发布，工作流会成功跳过构建和发布，不覆盖已有附件。也可在 Actions → Release desktop → Run workflow 中选择 `master` 手动运行，无需填写版本参数；首次手动运行前，工作流需已合入默认分支。
-
-| 平台 | Release 附件 |
-| --- | --- |
-| Windows x64 / ARM64 | `LightDraw-<版本>-win-x64.zip` / `LightDraw-<版本>-win-arm64.zip` |
-| macOS Apple Silicon | `LightDraw-<版本>-osx-arm64.tar.gz`（含 `LightDraw.app`） |
-| Linux x64 / ARM64 | `LightDraw-<版本>-linux-x64.tar.gz` / `LightDraw-<版本>-linux-arm64.tar.gz` |
-
-每个压缩包包含 .NET 运行时、许可证和说明文件，并附带独立的 `.sha256` 校验文件。Windows 解压后运行 `LightDraw.exe`，macOS 解压后打开 `LightDraw.app`，Linux 解压后运行 `./LightDraw`；Linux 仍需桌面环境及 Avalonia/Skia 的系统依赖。macOS 包使用临时签名，未经过 Apple 公证，首次打开可能需要在系统设置中允许运行。
-
-构建产物在各 runner 的临时磁盘打包后直接上传到 Release 草稿，五个平台全部成功且附件齐全后才公开发布。失败时保留草稿，可在 Actions 中重新运行原工作流的失败任务；如果已有草稿或标签指向另一个提交，工作流会停止，避免混合不同提交的产物，此时请重跑原工作流或提升项目版本号。工作流不使用 Actions artifacts 或依赖缓存，不占用它们的存储额度；Actions 执行时间仍遵循仓库的 GitHub 计费规则。
-
-### Microsoft Store 混合架构安装包
-
-在安装了 Windows SDK 10.0.26100.0 打包工具的 Windows 上，从仓库根目录运行：
-
-```powershell
-.\scripts\Package-MsixBundle.ps1
+```bash
+npm ci
+npm run dev
 ```
 
-脚本默认读取项目版本（`Directory.Build.props`），以 Release 配置分别发布包含 .NET 运行时的 x64 和 ARM64 程序，再合并为 `artifacts/msix/<版本>/MartinHungChiho.LightDraw-<版本>.msixbundle`。也可通过 `-Version 0.7.3` 显式指定版本；应用与安装包版本会同步设置。每次构建使用独立的 staging 目录，避免混入历史发布文件。
+`npm run dev` 先编译 Rust，再启动 Vite。打开终端显示的本地地址。修改 Rust 代码后，在另一个终端运行 `npm run wasm` 并刷新页面。修改 React 组件时，Vite 会自动更新页面。
 
-将生成的 `.msixbundle` 手动上传至 Partner Center 的程序包页面。包沿用本项目的商店标识和发布者，不包含本地测试签名，由 Microsoft Store 签名分发。
+[`rust-toolchain.toml`](../rust-toolchain.toml) 为本仓库选择稳定版 Rust（最低 1.90）、`wasm32-unknown-unknown` 目标、rustfmt 和 Clippy。首次编译时 rustup 可能需要联网下载工具链或组件。若编译器版本过低，用 `rustup show active-toolchain` 检查是否有环境变量或目录设置覆盖了仓库配置。若 stable 本身过旧，运行 `rustup update stable`。若提示缺少 Wasm 目标，运行 `rustup target add wasm32-unknown-unknown --toolchain stable`。
 
-## 场景文件格式
+首次运行浏览器测试、截图或浏览器基准前，执行 `npx playwright install chromium`，也可以设置环境变量 `PLAYWRIGHT_CHANNEL=chrome` 使用已安装的 Chrome。
 
-场景使用 UTF-8 JSON，并通过 `dataVersion` 标记数据结构版本。当前版本为 `14`，并可继续读取版本 `1`～`13`。所有世界坐标、长度、通孔、半径和焦距均以毫米（`mm`）计：
+| 命令 | 用途 |
+| --- | --- |
+| `npm test` | 运行 Rust 单元测试，编译 Wasm，再用 Vitest 检查场景读写和实际 Wasm 接口 |
+| `npm run check` | 运行 `npm run format:check`、TypeScript 类型检查、Rust 格式检查和 Clippy |
+| `npm run format` | 用 Prettier 格式化 TypeScript、TSX、CSS、脚本和项目配置 |
+| `npm run build` | 编译发布版 Wasm，检查类型并打包静态站点 |
+| `npm run preview` | 通过 HTTP 预览最近一次构建的站点 |
+| `npm run test:e2e` | 用 Playwright 验证生产构建，先执行 `npm run build`，详见[测试说明](../tests/README.md) |
+| `npm run screenshots` | 生成中英文首页截图 |
+| `npm run bench`、`npm run bench:browser` | 分别测量 Wasm 内核耗时和浏览器交互表现，详见[性能记录](performance.md) |
+
+### 浏览器环境
+
+请通过 HTTP 或 HTTPS 加载应用。直接双击 `index.html` 可能导致浏览器阻止模块或 Worker 加载。浏览器需启用 JavaScript，支持 WebAssembly、模块化 Web Worker 和 Canvas 2D。编辑器还使用 `ResizeObserver`、`Array.prototype.findLast` 和原生 `<dialog>`。项目在 Chrome 158 上做过[性能测试](performance.md)，本地端到端测试使用 Chromium 或 Chrome。
+
+### Cloudflare Pages
+
+| 设置 | 值 |
+| --- | --- |
+| 生产分支 | `master` |
+| 根目录 | 仓库根目录 |
+| 构建命令 | `bash scripts/build-cloudflare-pages.sh` |
+| 构建输出目录 | `artifacts/cloudflare-pages/wwwroot` |
+
+在本地运行[同一个脚本](../scripts/build-cloudflare-pages.sh)可复现 Pages 构建。脚本检查 Node.js 和 npm，按需安装 rustup、稳定版 Rust 工具链和 Wasm 编译目标，然后按锁文件安装依赖并构建。成功退出前会检查 HTML、Wasm、许可证和源码包。Cloudflare Pages 通过 Git 集成直接构建并发布 `master`，本地测试和性能基准独立运行。
+
+生产构建用[打包脚本](../scripts/package-source.mjs)生成与本次构建对应的 `source.zip`。解压并进入 `LightDraw` 目录后，可用同一 Pages 命令重建站点。应用的“关于”窗口提供源码、[GPL 第 3 版](../LICENSE)和第三方许可入口。源码包仅在点击下载时传输。
+
+部署整个输出目录，保留 `index.html` 与带哈希的 JavaScript、CSS、Worker 和 Wasm 资源的相对路径。若页面打开后没有模拟结果，在浏览器网络面板确认 Worker 和 `.wasm` 请求是否成功。Wasm 的响应类型应为 `application/wasm`。若响应是 HTML，请先检查输出目录和路径重写规则。
+
+## 代码与数据流
+
+1. React 在主线程中管理交互、文档历史和画布。[`src/scene/scene.ts`](../src/scene/scene.ts) 在磁盘上的分类数组和编辑器使用的元件列表之间转换。
+2. [`src/simulation/simulation.worker.ts`](../src/simulation/simulation.worker.ts) 通过 Vite 引用 `engine/target/wasm32-unknown-unknown/release/lightdraw.wasm`，使用浏览器的 WebAssembly 接口加载模块，再由 [`src/simulation/engine.ts`](../src/simulation/engine.ts) 调用模拟函数。
+3. `engine/src/lib.rs` 将输入解码为 `Element`。`optics.rs` 负责光线追迹，`fields/` 负责电场和磁场。计算代码可用 `cargo test --manifest-path engine/Cargo.toml --locked` 独立测试。
+4. Worker 用可转移的数组缓冲区送回结果。画布分为模拟层和编辑层。平移和缩放只改变坐标映射，选中元件或绘制预览只更新编辑层。
+
+[`useSimulation.ts`](../src/simulation/useSimulation.ts) 在上一次计算结束前只保留最新的待处理请求。元件数不变时，编辑器按对象引用识别变化。只有变化的元件少于总数的一半，才发送这些元件的参数行及索引。例如，拖动三个元件中的一个只需发送一行，拖动电偶极子中的一个电荷会发送两行。只调整密度时可复用全部输入行。首次加载、元件数变化或上次求解失败后，会发送完整场景。Worker 在同一实例上按序应用更新。
+
+实测数据详见[性能记录](performance.md)，复测请参阅[内核与浏览器基准](../tests/README.md#performance)。
+
+### Wasm 接口
+
+Rust 持有输入和输出缓冲区。`prepare(count)` 返回输入起始字节地址，最多为 100,000 个元件分配空间。调用方通过 `Float64Array` 写入每个元件的 20 个值，包含元件类型、坐标、状态和物理参数。名称、ID 和组合关系留在编辑器。增加元件类型时，同步更新 `src/scene/model.ts` 中的 `kinds`、`src/simulation/engine.ts` 中的编码和 `engine/src/lib.rs` 中的解码，并扩充 [Wasm 接口测试](../tests/kernel.test.ts)。
+
+`simulate(mode, density)` 的模式 `0 / 1 / 2` 依次对应光学、静电场和静磁场，返回输出中的 `f64` 数量。`output()` 返回输出起始字节地址。Wasm 内存可能在计算时增长，调用方需重新读取内存缓冲区，并在下一次模拟前复制结果。
+
+| 记录 | 编码 |
+| --- | --- |
+| 光线线段 | `[x₁, y₁, x₂, y₂, 显示波长, 相对强度]` |
+| 场线 | `[点数 n, x₁, y₁, …, xₙ, yₙ]`，各点沿场的方向排列 |
+| 磁场法向分量 | `[0, x, y, Bz]`，以特斯拉为单位 |
+
+输出为空表示当前没有可绘制的模拟结果。输入无效或场源数量超过计算上限时，引擎返回 `[NaN]`，Worker 将其转换为错误状态。
+
+## 场景文件
+
+`.lightdraw.json` 为 UTF-8 JSON。`scene.name` 是场景名称。坐标是包含 `x` 和 `y` 的对象，长度单位为毫米，角度单位为度。下表列出的必需数组即使为空也要写成 `[]`。省略可选数组等同于空数组。
+
+| 场景 | `sceneType` | 可读的 `dataVersion` | 写出版本 | `scene` 中的必需数组 |
+| --- | --- | --- | --- | --- |
+| 几何光学 | 可省略或填 `"optical"`，保存时省略 | 1～14 | 14 | `lightSources`、`mirrors` |
+| 静电场 | `"electrostatic"` | 1 | 1 | `charges` |
+| 静磁场 | `"magnetostatic"` | 1 | 1 | `conductors` |
+
+文件上限为 16 MiB，每个分类数组最多 10,000 项。数值必须有限且绝对值不超过 10⁹，线段长度必须大于 10⁻⁶ mm。读取时会校验场景类型、版本、几何和光学 ID。**文件容量与实时计算上限不同**，后者见各节说明。变更字段含义时应提升对应场景的版本，保留旧文件迁移路径和回归测试。
+
+### 几何光学
+
+以下场景让一束复色平行光通过凸透镜。可以用它核对色散方向和焦距。
 
 ```json
 {
   "dataVersion": 14,
   "scene": {
-    "name": "双镜面反射演示",
-    "lightSources": [
-      {
-        "position": { "x": -300, "y": 20 },
-        "directionDegrees": -8,
-        "spreadDegrees": 38,
-        "wavelengthNanometers": 580,
-        "spectrum": "monochromatic"
-      }
-    ],
-    "mirrors": [
-      {
-        "start": { "x": 40, "y": -170 },
-        "end": { "x": 105, "y": 165 }
-      }
-    ],
-    "concaveSphericalMirrors": [
-      {
-        "vertex": { "x": 0, "y": 0 },
-        "centerOfCurvature": { "x": 100, "y": 0 },
-        "arcAngleDegrees": 180
-      }
-    ],
-    "convexSphericalMirrors": [
-      {
-        "vertex": { "x": 0, "y": 160 },
-        "centerOfCurvature": { "x": 100, "y": 160 },
-        "arcAngleDegrees": 120
-      }
-    ],
-    "beamSplitters": [
-      {
-        "start": { "x": 120, "y": -100 },
-        "end": { "x": 220, "y": 0 }
-      }
-    ],
-    "screens": [
-      {
-        "start": { "x": 300, "y": -170 },
-        "end": { "x": 300, "y": 165 }
-      }
-    ],
-    "apertures": [
-      {
-        "start": { "x": 180, "y": -170 },
-        "end": { "x": 180, "y": 165 },
-        "openingSize": 60
-      }
-    ],
-    "lenses": [
-      {
-        "start": { "x": 210, "y": -120 },
-        "end": { "x": 210, "y": 120 },
-        "kind": "convex",
-        "focalLength": 300,
-        "dispersionMode": "normal",
-        "dispersionLevel": 5
-      }
-    ],
-    "reflectionGratings": [
-      {
-        "start": { "x": 240, "y": -170 },
-        "end": { "x": 240, "y": 165 },
-        "grooveDensityLinesPerMillimeter": 600
-      }
-    ],
-    "concaveGratings": [
-      {
-        "vertex": { "x": 360, "y": 0 },
-        "centerOfCurvature": { "x": 460, "y": 0 },
-        "arcAngleDegrees": 120,
-        "grooveDensityLinesPerMillimeter": 600
-      }
-    ]
+    "name": "Dispersion",
+    "lightSources": [{
+      "kind": "parallelLine",
+      "position": { "x": -250, "y": 60 },
+      "end": { "x": -250, "y": -60 },
+      "directionDegrees": 0,
+      "spectrum": "composite"
+    }],
+    "mirrors": [],
+    "lenses": [{
+      "start": { "x": 0, "y": -100 },
+      "end": { "x": 0, "y": 100 },
+      "kind": "convex",
+      "focalLength": 300,
+      "dispersionMode": "normal",
+      "dispersionLevel": 5
+    }]
   }
 }
 ```
 
-字段说明：
+| 数组 | 几何和参数 |
+| --- | --- |
+| `lightSources` | `position` 为点光源位置或平行光源起点。`kind` 默认为 `point`，`parallelLine` 还需 `end`。`directionDegrees` 为发射方向，`spreadDegrees` 为点光源张角，默认 360° |
+| `mirrors`、`beamSplitters`、`screens` | `start` 和 `end` 确定平面镜、分光镜或光屏的有限线段 |
+| `apertures` | `start`、`end` 确定外部线段，`openingSize` 为中央通孔宽度 |
+| `concaveSphericalMirrors`、`convexSphericalMirrors` | `vertex` 为镜面顶点，`centerOfCurvature` 为球心，`arcAngleDegrees` 为圆心角，默认 180°。两点距离为曲率半径 `R`，近轴焦距大小为 `R/2` |
+| `reflectionGratings`、`concaveGratings` | 前者使用线段几何，后者使用凹球面镜几何。`grooveDensityLinesPerMillimeter` 是每毫米刻线数，默认 600 |
+| `lenses` | `start`、`end` 确定薄透镜。`kind` 为 `convex` 或 `concave`，`focalLength` 为基准焦距大小，新建时为 300 mm。`dispersionMode` 默认为 `none`，`dispersionLevel` 取 0～10，默认 5 |
 
-- `dataVersion`：场景文件格式版本，用于未来的数据迁移；
-- `scene.name`：场景显示名称；
-- `lightSources[].position`：光源在世界坐标系中的位置；
-- `directionDegrees`：中心出射方向，单位为度；移动/编辑属性栏中，点光源及线状元件的第二原点表示距第一原点 100 mm 的白色旋转点，凹、凸球面镜的第二原点仍表示曲率圆心；
-- `spreadDegrees`：扇形发射角度，单位为度；
-- `wavelengthNanometers`：波长，单位为纳米；单色光源默认为 580 nm，用户修改后的真实值会保存并直接参与光栅方程计算。复色光源在场景中以 550 nm 作为参考值，实际分光计算使用不可修改的 450、550、650 nm 三个等强分量；
-- `spectrum`：光谱类型，`monochromatic` 为单色光源，`composite` 为复色光源；旧场景未包含此字段时按单色光源读取；
-- `kind`：光源类型，`point` 或 `parallelLine`；线光源还会保存 `end` 端点；
-- `mirrors[].start/end`：有限线段镜面的两个端点。
-- `concaveSphericalMirrors[].vertex`：凹球面镜的镜面中心点（第一原点）；`centerOfCurvature` 为球心（第二原点），两点距离为曲率半径；`arcAngleDegrees` 为镜面圆心角，焦距由 `f = R/2` 自动确定。
-- `convexSphericalMirrors[]`：字段与凹球面镜一致，但有效反射面位于背向球心的一侧。
-- `beamSplitters[].start/end`：平面分光镜的两个端点；透射和反射分支的光强各为入射光的 50%。
-- `screens[].start/end`：有限线段光屏的两个端点；命中光屏后光线立即终止传播。
-- `apertures[].start/end`：光阑外部线段的两个端点；`openingSize` 为中央通孔大小。
-- `reflectionGratings[].start/end`：反射光栅的两个端点；`grooveDensityLinesPerMillimeter` 为刻线密度（线/mm）。
-- `concaveGratings[]`：凹面光栅；`vertex`、`centerOfCurvature` 和 `arcAngleDegrees` 的几何定义与理想凹球面镜一致，另以 `grooveDensityLinesPerMillimeter` 设置刻线密度。
-- `lenses[].start/end`：薄透镜的两个端点，另含 `kind` 与 `focalLength`；新建凸、凹透镜的默认基准焦距均为 300 mm，聚散性质由 `kind` 决定。`dispersionMode` 可取 `none`、`normal`、`anomalous`，分别表示理想无色散、正常色散和反常色散；`dispersionLevel` 范围为 0～10，默认 5，仅在色散模式下生效。旧场景缺少这两个字段时迁移为 `none` 和 `5`。
-- 光学元件可保存自定义 `name` 和 `isTemporarilyHidden`；后者为 `true` 时仍绘制元件，但追迹时忽略它。场景还可包含 `groups`，记录组合成员及主元件；这些字段缺失的旧场景仍可读取。
+光学元件可含 `id`、`name` 和 `isTemporarilyHidden`。隐藏元件仍会显示，追迹时跳过。读取旧文件会补齐缺失的 ID 和名称。重复的非空 ID 会被拒绝。`groups` 记录每组的 `id`、`name`、`memberIds` 和 `primaryMemberId`。移除失效引用后，至少有两个有效成员的组合才会保留。每个元件只属于一个组合。
 
-色散透镜以 550 nm 绿光焦距为 `f₀`。令 `t = clamp((λ - 550) / 100, -1, 1)`、`s = dispersionLevel × 0.05`，正常色散使用 `f(λ) = f₀ × (1 + st)`，反常色散使用 `f(λ) = f₀ × (1 - st)`。因此正常色散下蓝光焦距较短、红光焦距较长，反常色散则相反。等级 5、基准焦距 300 mm 时，正常色散的 450/550/650 nm 焦距分别为 225/300/375 mm。复色光第一次命中色散透镜时拆分为三个等强分量，后续透镜按各分量波长继续计算，不会重复拆分。
+#### 光路
 
-反射光栅采用切向波矢形式的光栅方程。计算时先将波长从纳米换算为毫米：`λ(mm) = λ(nm) × 10⁻⁶`，再按 `sin βₘ = sin α + mλ/d` 求可传播级次，其中 `d` 为光栅常数。凹面光栅在每个命中点以球面法线及其垂直方向建立局部法线—切线坐标系，再使用同一方程，因此 0 级光按球面镜反射并具有 `f = R/2` 的几何聚焦性质。仅追踪 0、±1、±2、±3 级。单色光始终使用用户设置的真实波长计算衍射角；绘制颜色则与参考表做绝对差最小匹配：390 nm 紫色、450 nm 蓝色、550 nm 绿色、580 nm 黄色、650 nm 红色，因此默认 580 nm 显示为黄色。若目标波长恰好位于两个参考值的中点，则以黄色 580 nm 为系统重心，选择两个候选颜色中更靠近 580 nm 的一侧。复色光在分光前以黄色绘制，其无色散的 0 级也保留为一条黄色混合光；只有 ±1、±2、±3 级会将固定的 450、550、650 nm 分量分别以蓝、绿、红色绘制，并按各自波长计算色散角。三个分量的初始强度比为 1:1:1；0 级光强为入射混合光的 90%，+1 与 -1 级的各波长分量为对应入射分量的 50%，+2 与 -2 级各为 25%，+3 与 -3 级各为 10%。另设全场景线段数量上限以控制交互性能。
+光线与最近的有效表面相交。凹面只反射从球心一侧入射的光，凸面只反射从另一侧入射的光。光屏和光阑的遮挡部分截停光线。分光镜将入射强度平分给反射光和透射光。每条路径最多发生 12 次相互作用，未命中时绘制 2,400 mm。单次计算最多输出 100,000 条线段，包围盒与表面的求交测试合计不超过 1,600 万次。达到上限时，`capped()` 返回真，界面建议降低密度。
 
-未来修改格式时应提升 `dataVersion` 并提供显式迁移器，不应静默改变已有字段的含义。
+小场景直接搜索最近命中。可见表面不少于 64 个且密度至少为 96，或表面达到该数量且已经计算了 96 条线段时，追迹器构建层次包围盒树（BVH）。沿光线优先访问较近的子树，跳过不可能命中更近表面的区域。弧形元件用圆弧端点和弧内的坐标极值确定边界。距离相同时仍按元件优先级和原顺序处理。
 
-## 技术架构
+#### 光谱与色散
 
-```text
-LightDraw
-├─ assets
-│  └─ app-store          受版本控制的应用商店海报
-├─ docs                  使用说明与技术参考
-├─ src/LightDraw.Core
-│  ├─ Geometry           向量和几何基础类型
-│  ├─ Scene              平台无关的场景模型
-│  ├─ Simulation         光线生成、求交和反射
-│  ├─ Electromagnetics   静电场与磁静态模型及模拟器
-│  └─ Persistence        带版本号的 JSON 场景读写
-├─ src/LightDraw.Rendering.Skia
-│  ├─ Optics             光学画布、场景编辑和 Skia 绘制
-│  ├─ Electrostatics     静电场交互画布
-│  └─ Magnetostatics     磁静态交互画布
-├─ src/LightDraw.Desktop
-│  ├─ Views              Avalonia 桌面窗口和界面布局
-│  ├─ ViewModels         两端共用的主界面状态与命令
-│  ├─ Services           本地文件选择、场景存储与本地化服务
-│  └─ Assets             应用内使用的品牌和图标资源
-└─ src/LightDraw.Browser
-   ├─ Views              Avalonia 浏览器界面与关于面板
-   ├─ Services           浏览器文件选择、下载与场景存储
-   └─ wwwroot            WebAssembly 入口、脚本与静态资源
+`spectrum` 默认为 `monochromatic`，`wavelengthNanometers` 默认为 580。`composite` 光源保存 550 nm 参考值，实际包含等强的 450、550 和 650 nm 三个分量。未分开的复色光显示为黄色。复色光首次命中启用色散的透镜时分成三束，此后按各自波长计算。
+
+令 `t = clamp((λ − 550) / 100, −1, 1)`，`s = 0.05 × dispersionLevel`。正常色散 `normal` 使用 `f(λ) = f₀(1 + st)`，反常色散 `anomalous` 使用 `f(λ) = f₀(1 − st)`。基准焦距 `f₀` 对应 550 nm，计算焦距下限为 1 mm。上例的蓝、绿、红光分别聚焦在 `x = 225、300、375 mm`。`none` 或等级 0 关闭色散。
+
+#### 衍射
+
+反射光栅在命中点的切线方向求解 `sin βₘ = sin α + mλ/d`。`λ` 用实际波长从纳米换算到毫米，`d` 为刻线密度的倒数。凹面光栅使用局部球面法线。只保留可传播的 0、±1、±2、±3 级。0 级按镜面反射并保留混合光谱，非零级按每个分量的波长分别计算。按级次绝对值从 0 到 3，显示强度系数依次为 0.9、0.5、0.25、0.1。这些系数用于课堂可视化，不能用来推算光栅的总能量效率。
+
+### 静电场
+
+```json
+{
+  "dataVersion": 1,
+  "sceneType": "electrostatic",
+  "scene": {
+    "charges": [{ "position": { "x": -100, "y": 0 }, "chargeNanocoulombs": 1 }],
+    "plates": [{
+      "start": { "x": 100, "y": -150 },
+      "end": { "x": 100, "y": 150 },
+      "potentialVolts": 0
+    }]
+  }
+}
 ```
 
-依赖方向保持为：
+`charges` 记录 `position` 和 `chargeNanocoulombs`，`plates` 记录 `start`、`end` 和 `potentialVolts`。电势以无穷远为零点。上例在正点电荷右侧放置了一块接地平板。
 
-```text
-LightDraw.Core ← LightDraw.Rendering.Skia ← LightDraw.Desktop / LightDraw.Browser
+引擎把导体平板划分为总计最多 256 个面元，以各面元中点的给定电势建立线性方程组，用带部分选主元的高斯消元法求感应电荷。对点电荷和感应电荷的库仑场叠加后，沿归一化场方向用四阶龙格–库塔法积分。单条场线最多取 700 步，采样间隔为 7 mm。在远离场源的平滑区域可合并积分步，再用三次 Hermite 插值恢复采样点。遇急转弯时缩短积分步。计算上限为 512 个有效点电荷和 256 块平板。
+
+### 静磁场
+
+```json
+{
+  "dataVersion": 1,
+  "sceneType": "magnetostatic",
+  "scene": {
+    "conductors": [],
+    "verticalConductors": [{ "position": { "x": 0, "y": 0 }, "currentAmperes": 1 }]
+  }
+}
 ```
 
-`LightDraw.Core` 不引用 Avalonia、SkiaSharp、Windows API 或 macOS API，因此可以独立测试，并已复用于浏览器版。浏览器版还复用三个仿真画布、场景 ViewModel 和本地化服务；浏览器专用代码负责文件选择与下载。仓库根部的 `assets/app-store` 保存需要纳入版本控制的商店展示海报；构建、发布和打包产生的文件不纳入版本控制。
+`conductors` 使用 `start`、`end` 表示面内直导线。`verticalConductors` 使用 `position` 表示垂直画布的无限长导线。`planarLoops` 和 `verticalLoops` 使用 `center`、`radius` 表示圆形电流，后者另用 `angleDegrees` 指定线圈平面和画布交线的方向。四类元件均用 `currentAmperes` 保存带符号的电流。电流反号会反转磁场方向。
 
-### 编辑器结构与测试
+面内电流产生的法向磁场用带符号的 `Bz` 采样表示。有限直导线使用毕奥–萨伐尔积分的解析式，圆形电流使用 96 个中点做数值积分，导线附近采用 5 mm 的有限芯半径近似。上例的单根垂直导线产生同心圆场线。多根垂直导线的场线由行进方格法提取磁矢势 `Az` 的等值线。存在垂直线圈时，改用四阶龙格–库塔法追踪面内合场。利用圆环对称性成对处理积分点，预先计算积分系数表并做三次 Hermite 插值，导线芯附近改为直接积分。两种方向合计最多计算 256 根有效导线和 32 个有效线圈。
 
-`SceneEditor.cs` 保留编辑状态和事件，操作按职责放入 `SceneEditor.Placement`、`Selection`、`Groups`、`Properties`、`Transforms`、`Drag`、`Deletion` 和 `Geometry` 分部文件。默认值处理独立到 Core 的场景归一化器。`SceneHistory<T>` 管理内容快照；三个窗口共用 `SceneDocumentViewModel<T>` 处理保存、打开、撤销与未保存提醒。
-
-运行回归检查（控制台测试程序，失败时返回非零退出码）：
-
-```bash
-dotnet run --project tests/LightDraw.Tests
-```
-
-检查包括三类场景的文档流程、旧格式读取、编辑器操作、关键计算结果，以及 Avalonia Headless 无界面窗口集成测试。详见 [测试说明](../tests/README.md)。
-
-### 模拟与绘制
-
-`RayTracer` 将场景计算为与 UI 无关的光线线段集合。`OpticalCanvas` 在 Avalonia 的自定义绘制操作中获取当前 SkiaSharp 画布，将线段合并到路径后批量绘制。模拟层和显示层之间只传递数据，以便未来加入后台计算、取消令牌、空间索引和可插拔模拟引擎。
-
-## 设计原则
-
-- **教学优先**：交互和术语应便于课堂演示，而不是堆叠工程软件式参数；
-- **计算与界面分离**：核心算法不依赖桌面框架；
-- **跨平台一致**：避免无必要的平台专属 API；
-- **性能可扩展**：大量光线优先批量计算和批量绘制；
-- **格式可迁移**：所有持久化数据都有显式版本；
-- **社区共建**：重要行为变更需要测试、文档和清晰的提交说明。
+三类模拟均面向教学演示。复杂场景会受到采样密度、近源近似和计算上限的影响。

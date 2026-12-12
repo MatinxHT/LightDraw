@@ -2,90 +2,26 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "build LightDraw Desktop",
-      "type": "process",
-      "command": "dotnet",
-      "args": [
-        "build",
-        "${workspaceFolder}/src/LightDraw.Desktop/LightDraw.Desktop.csproj",
-        "--configuration",
-        "Debug"
-      ],
-      "problemMatcher": "$msCompile",
-      "group": {
-        "kind": "build",
-        "isDefault": true
-      }
-    },
-    {
-      "label": "build LightDraw Browser",
-      "type": "process",
-      "command": "${workspaceFolder}/.vscode/dotnet-browser.sh",
-      "windows": {
-        "command": "dotnet"
-      },
-      "args": [
-        "build",
-        "${workspaceFolder}/src/LightDraw.Browser/LightDraw.Browser.csproj",
-        "--configuration",
-        "Debug"
-      ],
-      "problemMatcher": "$msCompile",
-      "group": "build"
-    },
-    {
-      "label": "prepare LightDraw Browser",
-      "type": "process",
-      "dependsOn": [
-        "build LightDraw Browser"
-      ],
-      "dependsOrder": "sequence",
-      "command": "${workspaceFolder}/.vscode/dotnet-browser.sh",
-      "windows": {
-        "command": "dotnet"
-      },
-      "args": [
-        "run",
-        "--project",
-        "${workspaceFolder}/src/LightDraw.Browser/LightDraw.Browser.csproj",
-        "--no-build",
-        "--configuration",
-        "Debug",
-        "--launch-profile",
-        "LightDraw.Browser"
-      ],
+      "label": "LightDraw dev",
+      "type": "npm",
+      "script": "dev",
       "isBackground": true,
       "problemMatcher": {
-        "owner": "browser",
         "pattern": {
-          "regexp": "^(?!)"
+          "regexp": "^(.+)\\((\\d+),(\\d+)\\): (.+)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "message": 4
         },
         "background": {
           "activeOnStart": true,
-          "beginsPattern": "^WasmAppHost\\b",
-          "endsPattern": "^Debug at url: http://127\\.0\\.0\\.1:8765/_framework/debug\\s*$"
+          "beginsPattern": "vite",
+          "endsPattern": "Local:.*5173"
         }
-      },
-      "presentation": {
-        "reveal": "always",
-        "panel": "dedicated"
       }
     },
-    {
-      "label": "stop LightDraw Browser",
-      "type": "process",
-      "command": "${workspaceFolder}/.vscode/stop-browser.sh",
-      "windows": {
-        "command": "powershell.exe",
-        "args": [
-          "-NoProfile",
-          "-ExecutionPolicy",
-          "Bypass",
-          "-File",
-          "${workspaceFolder}/.vscode/stop-browser.ps1"
-        ]
-      },
-      "problemMatcher": []
-    }
+    { "type": "npm", "script": "build", "group": { "kind": "build", "isDefault": true } },
+    { "type": "npm", "script": "test", "group": "test" }
   ]
 }

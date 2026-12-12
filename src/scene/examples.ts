@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+import { names, type T } from '../i18n/catalog'
+import { makeItem, point, type Item, type Mode, type Scene } from './model'
+
+type Example = [string, string, () => Item[]]
+function vertical(kind: Item['kind'], x: number, r: number) {
+  return makeItem(kind, point(x, r), point(x, -r))
+}
+export const examples: Record<Mode, Example[]> = {
+  optical: [
+    [
+      '凸透镜色散',
+      'Lens dispersion',
+      () => [
+        { ...vertical('beam', -355, 122), composite: true, wavelength: 550 },
+        { ...vertical('convexLens', -105, 172), focal: 280, dispersion: 'normal', level: 6 },
+        vertical('screen', 355, 214),
+      ],
+    ],
+    [
+      '分光与反射',
+      'Beam splitting',
+      () => [
+        vertical('beam', -335, 54),
+        makeItem('splitter', point(-150, -80), point(10, 80)),
+        makeItem('mirror', point(-160, 75), point(10, 245)),
+        vertical('screen', 325, 232),
+      ],
+    ],
+    [
+      '凹面镜聚焦',
+      'Mirror focus',
+      () => [
+        vertical('beam', -345, 125),
+        { ...makeItem('concaveMirror', point(300, 0), point(-150, 0)), arc: 62 },
+      ],
+    ],
+    [
+      '双镜面反射',
+      'Two mirrors',
+      () => [
+        { ...makeItem('pointSource', point(-300, 20)), angle: -8, spread: 38 },
+        makeItem('mirror', point(40, -170), point(105, 165)),
+        makeItem('mirror', point(260, -130), point(430, 80)),
+        makeItem('mirror', point(-70, 230), point(285, 230)),
+      ],
+    ],
+  ],
+  electrostatic: [
+    [
+      '电偶极子',
+      'Electric dipole',
+      () => [
+        makeItem('charge', point(-150, 0)),
+        { ...makeItem('charge', point(150, 0)), charge: -1 },
+      ],
+    ],
+    [
+      '平行板电容器',
+      'Parallel plates',
+      () => [
+        { ...vertical('plate', -115, 195), potential: 100 },
+        { ...vertical('plate', 115, 195), potential: -100 },
+      ],
+    ],
+  ],
+  magnetostatic: [
+    [
+      '反向平行电流',
+      'Opposing currents',
+      () => [
+        makeItem('verticalWire', point(-130, 0)),
+        { ...makeItem('verticalWire', point(130, 0)), current: -1 },
+      ],
+    ],
+    ['圆形电流', 'Current loop', () => [makeItem('verticalLoop', point(0, 0), point(150, 0))]],
+    ['平面线圈', 'Planar loop', () => [makeItem('loop', point(0, 0), point(155, 0))]],
+  ],
+}
+
+export function example(mode: Mode, index: number, t: T): Scene {
+  if (index < 0)
+    return {
+      name: t('空白场景', 'Untitled'),
+      exampleName: ['空白场景', 'Untitled'],
+      items: [],
+      groups: [],
+    }
+  const [cn, english, create] = examples[mode][index]
+  const items = create()
+  items.forEach((i, k) => {
+    const tool = i.composite ? 'whiteBeam' : i.kind
+    const number =
+      1 +
+      items.slice(0, k).filter((prev) => prev.kind === i.kind && prev.composite === i.composite)
+        .length
+    const [cn, en] = names[tool]
+    i.exampleName = [cn + ' ' + number, en + ' ' + number]
+    i.name = t(...i.exampleName)
+  })
+  return { name: t(cn, english), exampleName: [cn, english], items, groups: [] }
+}

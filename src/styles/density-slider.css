@@ -1,0 +1,58 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+
+input[type='range'] {
+  appearance: none;
+  border-radius: 4px;
+  height: 5px;
+  background: linear-gradient(to right, var(--blue) var(--value), var(--card-edge) var(--value));
+}
+input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  background: var(--accent);
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--panel);
+  transition: transform 0.1s;
+}
+input[type='range']:hover::-webkit-slider-thumb {
+  transform: scale(1.12);
+}
+input[type='range']::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+  background: var(--accent);
+  border: 2px solid var(--panel);
+  border-radius: 50%;
+}
+@media (max-width: 540px) {
+  .density {
+    position: absolute;
+    z-index: 2;
+    top: 47px;
+    left: 14px;
+    right: 10px;
+    gap: 14px;
+  }
+  .density input[type='number'] {
+    width: 40px;
+    height: 23px;
+    font-size: 12px;
+  }
+  .density label {
+    display: block;
+    font-size: 11px;
+  }
+  .density input[type='range'] {
+    flex: 1;
+  }
+  .toolbar {
+    height: 80px;
+    padding-bottom: 35px;
+    position: relative;
+    justify-content: space-between;
+  }
+  .panel-head {
+    height: 44px;
+  }
+}

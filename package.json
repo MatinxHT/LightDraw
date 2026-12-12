@@ -1,0 +1,44 @@
+{
+  "name": "lightdraw",
+  "version": "0.8.0",
+  "description": "An interactive browser lab for ray optics, electrostatics and magnetostatics",
+  "homepage": "https://lightdraw.martinphysics.club/",
+  "repository": "github:MatinxHT/LightDraw",
+  "license": "GPL-3.0-only",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
+  },
+  "scripts": {
+    "wasm": "cargo build --manifest-path engine/Cargo.toml --target-dir engine/target --target wasm32-unknown-unknown --release --locked",
+    "dev": "npm run wasm && vite",
+    "build": "npm run wasm && tsc --noEmit && vite build && node scripts/package-source.mjs",
+    "preview": "vite preview",
+    "test": "cargo test --manifest-path engine/Cargo.toml --locked && npm run wasm && vitest run",
+    "test:e2e": "playwright test",
+    "bench": "npm run wasm && node scripts/bench-engine.mjs",
+    "bench:browser": "npm run build && node scripts/bench-browser.mjs",
+    "screenshots": "npm run build && node scripts/screenshots.mjs",
+    "format": "prettier --write src \"tests/**/*.ts\" \"scripts/*.mjs\" \"*.config.ts\" index.html package.json tsconfig.json",
+    "format:check": "prettier --check src \"tests/**/*.ts\" \"scripts/*.mjs\" \"*.config.ts\" index.html package.json tsconfig.json",
+    "check": "npm run format:check && tsc --noEmit && cargo fmt --manifest-path engine/Cargo.toml --check && cargo clippy --manifest-path engine/Cargo.toml --all-targets --locked -- -D warnings"
+  },
+  "dependencies": {
+    "lucide-react": "^0.577.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.58.0",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.0.0",
+    "fflate": "^0.8.4",
+    "prettier": "^3.8.0",
+    "typescript": "~5.9.3",
+    "vite": "^8.0.0",
+    "vitest": "^5.0.0"
+  }
+}

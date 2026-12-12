@@ -1,65 +1,89 @@
-# Contributing to LightDraw (光绘课堂)
+# Contributing to LightDraw
 
-[中文](CONTRIBUTING.md) | English
+[Back to README](README.en.md) · [简体中文](CONTRIBUTING.md)
 
-Thank you for helping improve LightDraw. Contributions of code, tests, documentation, design, translations, teaching examples, and issue reports are welcome.
+We welcome classroom examples, bug reports, documentation, translations, interface designs, tests and code. LightDraw helps students build 2D experiments in a browser, vary one condition at a time and explain what they observe.
 
-## Before You Start
+## Propose an idea or report a problem
 
-1. Read the repository's [README](README.en.md) and make sure your proposal fits its teaching-first, cross-platform approach and separation of computation from the interface.
-2. Search existing Issues to avoid duplicate reports or implementations.
-3. You can submit a Pull Request directly for a small bug fix or documentation change. For a new optical element, a scene format change, or a substantial refactor, please open an Issue for discussion first.
-4. Do not submit secrets, account details, students' personal information, teaching materials you are not authorized to use, or assets with unclear origins.
+Search [existing issues](https://github.com/MatinxHT/LightDraw/issues) first. Small fixes and documentation improvements can go straight to a pull request. Please open an issue to discuss new elements, scene format changes or substantial refactoring before starting work. For vulnerabilities, follow the [security policy](SECURITY.md) to report privately.
 
-## Features Outside the Project's Scope
+- **Classroom examples** should describe the learning goal, starting scene, parameter the student will vary and expected observations. An original `.lightdraw.json` file helps others try the experiment.
+- **Interaction problems** are easier to reproduce with your browser and version, operating system, app version or commit, minimal steps and expected and actual results. For layout issues, include the viewport size, zoom level, input device and a screenshot if available.
+- **Calculation problems** benefit from a minimal scene, dimensions and units, ray or field line density, a checkable theoretical result and a reasonable tolerance. Include a textbook or paper reference where relevant.
 
-1. Force analysis and motion simulation for charged particles. The curriculum expects students to reason through these topics themselves; watching a simulation alone may not build that understanding.
-2. Research-level questions such as the effects of different mirror coatings. Please use specialized research software, such as Ansys, for these tasks.
+Keep secrets, account details, student information, unauthorized teaching materials and assets of unclear origin out of public reports. Check element names, filenames and browser screenshots for private information before sharing.
 
-## Development Workflow
+The project covers geometric optics, electrostatics and magnetostatics. We leave charged-particle force analysis and trajectories for students to derive. Research-grade modelling of mirror coatings is outside the project's teaching scope.
 
-1. Fork the repository and create a clearly named branch for one focused change from the default branch.
-2. Keep the change focused. Avoid unrelated formatting or refactoring in the same commit.
-3. Add tests for changes to algorithms or behavior. If the relevant module has no test project yet, describe how you verified the change and suggest follow-up tests in the Pull Request.
-4. Update affected README content, scene format documentation, or interface text.
-5. Before submitting, run:
+## Run locally
 
-   ```shell
-   dotnet restore LightDraw.slnx
-   dotnet build LightDraw.slnx -c Release
-   ```
+Create a focused branch from `master`. Install npm, rustup and Node.js. We recommend [Node.js 24](.node-version). The supported range is `^22.12.0 || ^24.0.0 || >=26.0.0`. Run the following from the repository root.
 
-6. If you tested manually on Windows, macOS, or Linux, state the platform and steps in the Pull Request.
+```bash
+npm ci
+npm run dev
+```
 
-## Code Conventions
+[`rust-toolchain.toml`](rust-toolchain.toml) tells rustup to use stable Rust (1.90 or later) in this repository and set up `wasm32-unknown-unknown`, rustfmt and Clippy. The first build may download these components. For troubleshooting, see [local development](docs/technical.en.md#local-development).
 
-- Follow the repository's existing C# style, keep nullable reference types enabled, and resolve all compiler warnings.
-- Put core geometry and simulation logic in `LightDraw.Core`, without dependencies on Avalonia, SkiaSharp, or platform APIs.
-- Put rendering logic in `LightDraw.Rendering.Skia`; put desktop windows and user flows in `LightDraw.Desktop`, and browser-specific views and file interactions in `LightDraw.Browser`.
-- Add concise comments for public APIs, complex formulas, and non-obvious edge cases.
-- Account for tolerance, degenerate segments, parallel or collinear lines, and extreme zoom when comparing floating-point values.
-- Consider compatibility with old scene files when adding persisted fields. Breaking changes require a higher `dataVersion` and a migration plan.
-- Prefer clear, accurate Simplified Chinese for user-visible text, and avoid unnecessary technical jargon.
+The development script compiles Rust before starting Vite. Open the local URL printed in the terminal. After editing Rust, run `npm run wasm` in a second terminal and reload the page. Vite updates React components automatically.
 
-## Bug Reports
+## Code organisation and conventions
 
-Where possible, include your operating system, architecture, and .NET SDK version; the affected commit or app version; minimal reproduction steps; actual and expected results; and a scene file, screenshot, or error log that can be shared publicly. For an optical calculation error, include the geometry, theoretical result, or a textbook or paper that readers can check.
+| Location | Responsibility |
+| --- | --- |
+| [`engine/src/`](engine/src/) | Rust vector operations, ray tracing and field simulations. Keep the calculations testable outside a browser |
+| [`src/simulation/`](src/simulation/) | `useSimulation.ts` schedules work, `engine.ts` exchanges numeric data and `simulation.worker.ts` loads and calls Wasm |
+| [`src/scene/`](src/scene/) | `model.ts` defines elements, `scene.ts` reads and writes files and `history.ts` manages undo history |
+| [`src/canvas/`](src/canvas/) | `geometry.ts` handles coordinate transforms and hit testing, `render.ts` draws the scene and `Canvas.tsx` handles pointer interaction |
+| [`src/main.tsx`](src/main.tsx), [`src/App.tsx`](src/App.tsx) | Application startup, canvas switching, document actions and shortcuts |
+| [`src/browser.ts`](src/browser.ts) | Downloads, preference storage and shortcut hints |
+| [`src/components/`](src/components/), [`src/styles/`](src/styles/) | Toolbar, element palette, property editor, shared controls and interface styles |
+| [`src/i18n/catalog.ts`](src/i18n/catalog.ts), [`src/scene/examples.ts`](src/scene/examples.ts) | Interface text and built-in examples in Chinese and English |
 
-## Pull Request Description
+- Follow the existing Rust and TypeScript styles. Resolve type errors and compiler warnings and limit formatting to files involved in the change.
+- Document units and assumptions alongside formulas. Use tolerances for floating-point comparisons and test degenerate segments, parallel or collinear lines, extreme zoom and points near field sources.
+- When adding an element or changing the Wasm input layout, check type numbers, field order, record length and benchmark inputs on both sides of the interface. Exercise the compiled module in [`tests/kernel.test.ts`](tests/kernel.test.ts).
+- For scene file changes, test both older files and a save-and-reopen cycle. Breaking changes need an increase in the affected scene's `dataVersion` and a migration path. See the [technical reference](docs/technical.en.md).
+- Provide interface text and user instructions in Simplified Chinese and English. Check keyboard interaction, light and dark themes and narrow layouts after interface changes.
 
-Describe the problem and its teaching value, the implementation and important trade-offs, automated tests and manual verification, effects on the UI, file format, performance, and compatibility, and any third-party material and its license.
+## Verify a change
 
-## License and Originality
+Run the following checks from the repository root. Install Chromium before using Playwright for the first time. On Linux, if system dependencies are missing, use `npx playwright install --with-deps chromium`.
 
-This project uses the PolyForm Noncommercial License 1.0.0. By submitting an Issue, Pull Request, or other contribution, you confirm that:
+```bash
+npx playwright install chromium
+npm run check
+npm test
+npm run build
+npm run test:e2e
+```
 
-- You created the contribution or have sufficient rights to provide it under this project's license.
-- You agree to make your contribution available to the public under the repository's current license.
-- You understand that the license permits non-commercial use only and that this is a source-available project, not OSI-approved open-source software.
-- You have disclosed the origins and licenses of all third-party code, data, images, fonts, or text.
+`npm run check` includes `npm run format:check`, TypeScript type checking, Rust formatting checks and Clippy. Use `npm run format` to apply Prettier to TypeScript, TSX, CSS, scripts and project configuration. Review the diff to keep unrelated formatting changes out of the pull request.
 
-Do not copy code directly from a project with an incompatible license. Attribution alone does not resolve a license conflict. If you are unsure, open an Issue for discussion first.
+`npm test` runs Rust tests and Vitest. Playwright previews the production build on port 4173, so rebuild after code changes. Updating the Chinese and English README images with `npm run screenshots` also requires Chromium.
 
-## Code of Conduct
+Cloudflare Pages deploys from `master` through its Git integration. To reproduce that build locally, run [`bash scripts/build-cloudflare-pages.sh`](scripts/build-cloudflare-pages.sh). In a production build, click the LightDraw logo to open the About dialog and download the corresponding source archive, `source.zip`.
 
-Respect people with different backgrounds and viewpoints, and keep discussion focused on the issue. Personal attacks, harassment, discrimination, disclosure of others' private information, and behavior that undermines community safety are prohibited. Maintainers may edit, hide, or reject content that violates these principles and restrict repeat offenders from participating.
+For performance work, compare the same scenes on the same machine before and after your change. `npm run bench` measures Wasm computation in Node.js. `npm run bench:browser` measures frame intervals during a drag and the time for the simulation to settle in Chromium. To use an existing Chrome installation, set `PLAYWRIGHT_CHANNEL=chrome` for the browser test or benchmark command. See the [test notes](tests/README.md) and [performance results](docs/performance.en.md).
+
+## Open a pull request
+
+Explain the problem, its classroom impact, your solution and important trade-offs. List the checks you ran, browsers and steps used for manual testing and any impact on performance, compatibility and existing files. Include regression tests for changed behaviour. Before-and-after screenshots help reviewers assess interface changes. Leave out unrelated refactoring, build output and local configuration.
+
+## License and originality
+
+The rewritten web app on `master` uses the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`). This [OSI-approved open source license](https://opensource.org/license/gpl-3.0) permits commercial use. Earlier releases and archived code retain the licenses that accompanied them.
+
+- Before submitting a contribution, check that you have the right to offer it under `GPL-3.0-only`.
+- Identify the sources and licenses of third-party code, data, images, fonts and text, and preserve required notices.
+- If you distribute a modified version, license the entire modified work under GPLv3, prominently mark it as modified and give the date. Include the license and preserve copyright, license and warranty notices. If you distribute compiled files, make the complete corresponding source available to recipients as described in section 6.
+
+Avoid copying code from projects with incompatible licenses. Attribution alone cannot resolve a license conflict. If you are unsure, open an issue for discussion first.
+
+## Code of conduct
+
+Follow the [code of conduct](CODE_OF_CONDUCT.md) when discussing or submitting changes.
+
+Respect different backgrounds and viewpoints and keep discussion focused on the issue. Personal attacks, harassment, discrimination, disclosure of others' private information and behaviour that undermines community safety are prohibited. Maintainers may edit, hide or reject content that violates these principles and restrict repeat offenders from participating.

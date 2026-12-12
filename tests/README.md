@@ -1,33 +1,43 @@
-# Regression checks
+# LightDraw regression checks
 
-Run `dotnet run --project tests/LightDraw.Tests` from the repository root. This is an executable test runner: it prints each result and exits with a nonzero code on failure. It references the production Core, Rendering and Desktop assemblies; Avalonia.Headless creates test windows without launching a native application.
+Run these commands from the repository root with Node 24, npm and a stable Rust toolchain (1.90 or later).
 
-Coverage:
+```bash
+rustup target add wasm32-unknown-unknown
+rustup component add rustfmt clippy
+npm ci
+npm run check
+npm test
+npm run build
+npx playwright install chromium
+npm run test:e2e
+```
 
-- Bounded history, isolated snapshots, no-op edits, redo branches and saved-state tracking.
-- Save/open/reset/close for all three scene types, including picker cancellation, failed saves and edits made during an outstanding save.
-- Optical placement, dragging, groups, names, visibility, transforms and deletion.
-- Optical versions 1–14, electromagnetic round trips, malformed input and file size limits.
-- Local atomic replacement and cancellation preserving the previous file.
-- Reflection, screen interception, beam splitter intensity, lens focus, electric superposition and magnetic current reversal.
-- Real window bindings, keyboard shortcuts, committing focused property fields before saving, confirmation cancellation and multi-window close review.
-- Desktop startup notice and browser workspace bindings, scene switching, dirty-state aggregation and electric/magnetic download and reopen, using a stub for browser JavaScript interop.
+To exercise an existing installation of Google Chrome, use `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e`. Playwright previews the production build at `http://127.0.0.1:4173`. Stop any unrelated server on that port before testing. Rebuild after code changes. Browser tests use temporary profiles and local test files.
 
-Set `LIGHTDRAW_TEST_SCREENSHOT` to a PNG path to export the headless optical window for layout inspection. The output is optional and not committed.
+- `npm run check` checks Prettier formatting, TypeScript, rustfmt and Clippy. Use `npm run format` to apply the web formatting rules.
+- The Rust unit tests cover ray intersections, optical precedence, diffraction and dispersion, electric boundary conditions, conductors and loop fields. They compare the spatial index to direct intersection search, the loop table to direct quadrature and batched integration to fixed steps.
+- Vitest checks JSON migration, validation, size limits, saved state, branching history, group operations, hit testing and projection. The kernel tests call the compiled WebAssembly module, including incremental updates with retained memory.
+- Playwright checks pointer placement, dragging, rotating, grouping, undo, focused-field shortcuts, unsaved guards, document type rejection, download and reopen, PNG dimensions, offline edits and narrow layouts across the three workspaces.
+- `bash scripts/build-cloudflare-pages.sh` performs the locked Pages build and checks for HTML and Wasm under `artifacts/cloudflare-pages/wwwroot`. It replaces the local dependency installation with `npm ci`.
 
-Browser interop checks run with `node tests/fileInterop.test.mjs`. They cover page-leave warnings, cancelling the file picker, the size limit and a successful file read.
+## Performance
 
-## Manual platform checks
+```bash
+npm run bench
+npm run bench:browser
+```
 
-Native file pickers, browser download completion and operating-system shutdown are platform services. Check these on the deployment platform:
+The first command builds the release Wasm and times only `simulate()` in Node. Each case uses five warm-up calls and 25 measured calls. The script checks that every output is nonempty, finite and byte-identical across repetitions. It prints median, p95 and output bytes for each case. To select a subset, run `node scripts/bench-engine.mjs --filter optics --runs 50`. To compare with a previous build of the same numeric ABI, pass `--wasm /path/to/lightdraw.wasm`. A separate opt-in native benchmark runs with `cargo test --release --manifest-path engine/Cargo.toml trace_benchmark -- --ignored --nocapture`.
 
-1. Create and drag elements, edit a property, undo and redo; confirm each complete operation is one step.
-2. Save each simulation, change it, then undo back to the saved state; the unsaved marker should disappear.
-3. Cancel a save picker from the unsaved prompt; the pending open/reset/close must stop.
-4. Close the main window with all three scenes dirty, then cancel the last prompt; all windows must remain open.
-5. Open the saved electric/magnetic files in matching windows; opening the wrong type must report an error and retain the scene.
-6. In the browser, edit all three scenes, switch between them, and verify edits and undo history persist. Save/download and reopen each scene, including files from desktop; confirm a wrong scene type is rejected. Verify canvas PNG export in each scene.
-7. With any one scene dirty (including an inactive scene or an uncommitted property edit), reload/close and verify the browser's native leave warning. Confirm cancelling open/reset retains the scene and blocks switching during the prompt.
-8. Test Cmd+Q on macOS and the native window close controls, including when a file picker is open.
+The browser benchmark builds and serves the production app on port 4188 and drives Chromium at 1440 × 900. It dispatches 100 pointer moves, one per animation frame, and discards the first 10 frame intervals. It reports median and p95 frame intervals, synchronous event dispatch time, intervals above 50 ms, time from pointer release to the first ready frame and the number of simulation layer repaints. This includes real worker computation and rendering. Synthetic input does not measure physical mouse latency. A smooth frame cadence can still mask delayed solver updates, so check redraw count and final settling time as well. Use `PLAYWRIGHT_CHANNEL=chrome npm run bench:browser` for an installed Chrome.
 
-With the .NET 11 SDK pinned in `global.json`, install `wasm-tools` for a runnable browser build. `-p:WasmBuildNative=false` checks managed code and XAML only; its output is not a runnable replacement because Skia/HarfBuzz native libraries are not linked.
+Run comparisons on the same hardware, browser, viewport and power settings. Production and development builds have different overhead.
+
+## README screenshots
+
+Run `npm run screenshots` with Playwright Chromium installed, or `PLAYWRIGHT_CHANNEL=chrome npm run screenshots` to use local Chrome. The script builds the production app, opens a temporary preview on port 4188 and captures all three default scenes in both languages. Review the six PNG files in [assets/web](../assets/web/) before committing. The browser benchmark uses the same port, so run these commands separately.
+
+## Manual release checks
+
+Open a scene from the archived edition in each corresponding workspace. Open newly downloaded scenes again and compare settings. Cancel a native file picker and confirm the active document is retained. Try the browser's native page-leave warning with an unsaved edit on an inactive canvas. Verify actual file downloads, keyboard modifiers, high-DPI rendering and the deployed Wasm response type in the target browsers.

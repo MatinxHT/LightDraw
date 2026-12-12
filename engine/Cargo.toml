@@ -1,0 +1,18 @@
+[package]
+name = "lightdraw"
+version = "0.8.0"
+description = "LightDraw simulation engine for ray optics and static electromagnetic fields"
+license = "GPL-3.0-only"
+repository = "https://github.com/MatinxHT/LightDraw"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
