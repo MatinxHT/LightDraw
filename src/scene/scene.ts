@@ -2,6 +2,8 @@
 
 import {
   isArc,
+  isDisk,
+  isGlass,
   isLoop,
   makeItem,
   uuid,
@@ -15,10 +17,10 @@ import {
 
 export const MAX_BYTES = 16 * 1024 * 1024
 const MAX_ITEMS = 10_000
-const versions: Record<Mode, number> = { optical: 14, electrostatic: 1, magnetostatic: 1 }
+const versions: Record<Mode, number> = { optical: 15, electrostatic: 1, magnetostatic: 1 }
 
 // On disk, elements live in typed arrays. The editor uses one list across all tools.
-type Column = { field: string; kinds: Kind[]; required?: boolean }
+type Column = { field: string; kinds: Kind[]; required?: boolean; since?: number }
 const columns: Record<Mode, Column[]> = {
   optical: [
     { field: 'lightSources', kinds: ['pointSource', 'beam'], required: true },
@@ -31,6 +33,11 @@ const columns: Record<Mode, Column[]> = {
     { field: 'reflectionGratings', kinds: ['grating'] },
     { field: 'concaveGratings', kinds: ['concaveGrating'] },
     { field: 'lenses', kinds: ['convexLens', 'concaveLens'] },
+    { field: 'circleGlasses', since: 15, kinds: ['circleGlass'] },
+    { field: 'prisms', since: 15, kinds: ['prism'] },
+    { field: 'glassSlabs', since: 15, kinds: ['slab'] },
+    { field: 'circleBlockers', since: 15, kinds: ['circleBlocker'] },
+    { field: 'transmissionGratings', since: 15, kinds: ['transmissionGrating'] },
   ],
   electrostatic: [
     { field: 'charges', kinds: ['charge'], required: true },
@@ -47,6 +54,11 @@ const columns: Record<Mode, Column[]> = {
 const names: Record<Kind, string> = {
   pointSource: 'Point Source',
   beam: 'Parallel Source',
+  circleGlass: 'Circular Glass',
+  prism: 'Prism',
+  slab: 'Glass Slab',
+  circleBlocker: 'Circular Stop',
+  transmissionGrating: 'Transmission Grating',
   mirror: 'Mirror',
   splitter: 'Beam Splitter',
   concaveMirror: 'Concave Spherical Mirror',
@@ -143,7 +155,36 @@ function uniqueId(read: Read, ids: Set<string>, fallback?: string): string {
   return id
 }
 
+function readDispersion(read: Read, item: Item) {
+  item.dispersion = choice(read('dispersionMode'), 'dispersionMode', [
+    'none',
+    'normal',
+    'anomalous',
+  ])
+  const level = number(read, 'dispersionLevel', 5)
+  if (!Number.isInteger(level)) invalid('dispersionLevel')
+  item.level = Math.max(0, Math.min(10, level))
+}
+
 function readItem(read: Read, baseKind: Kind): Item {
+  if (isGlass(baseKind) || isDisk(baseKind)) {
+    const a = point(read, baseKind === 'slab' ? 'start' : 'center')
+    const item = makeItem(baseKind, a, baseKind === 'slab' ? segment(read, a) : a)
+    if (baseKind === 'slab') {
+      item.thickness = number(read, 'thickness')
+      if (item.thickness < 0.001) invalid('thickness')
+    } else {
+      item.radius = number(read, 'radius')
+      if (item.radius < 0.001) invalid('radius')
+      if (baseKind === 'prism') item.angle = number(read, 'angleDegrees', 0)
+    }
+    if (isGlass(baseKind)) {
+      item.refractiveIndex = number(read, 'refractiveIndex', 1.5)
+      if (item.refractiveIndex < 1 || item.refractiveIndex > 4) invalid('refractiveIndex')
+      readDispersion(read, item)
+    }
+    return item
+  }
   if (baseKind === 'pointSource') {
     const kind = choice(read('kind'), 'kind', ['point', 'parallelLine'])
     const a = point(read, 'position')
@@ -192,7 +233,12 @@ function readItem(read: Read, baseKind: Kind): Item {
       item.opening = number(read, 'openingSize', 0)
       if (item.opening < 0) invalid('openingSize')
       break
+    case 'splitter':
+      item.transmission = number(read, 'transmission', 0.5)
+      if (item.transmission < 0 || item.transmission > 1) invalid('transmission')
+      break
     case 'grating':
+    case 'transmissionGrating':
     case 'concaveGrating':
       item.grooves = number(read, 'grooveDensityLinesPerMillimeter', 600)
       if (item.grooves <= 0) invalid('grooveDensityLinesPerMillimeter')
@@ -201,14 +247,7 @@ function readItem(read: Read, baseKind: Kind): Item {
     case 'concaveLens': {
       item.focal = Math.abs(number(read, 'focalLength'))
       if (item.focal === 0) invalid('focalLength')
-      item.dispersion = choice(read('dispersionMode'), 'dispersionMode', [
-        'none',
-        'normal',
-        'anomalous',
-      ])
-      const level = number(read, 'dispersionLevel', 5)
-      if (!Number.isInteger(level)) invalid('dispersionLevel')
-      item.level = Math.max(0, Math.min(10, level))
+      readDispersion(read, item)
       break
     }
   }
@@ -307,9 +346,29 @@ function encodeItem(item: Item) {
     case 'concaveMirror':
     case 'convexMirror':
       return arc
+    case 'splitter':
+      return item.transmission === 0.5 ? line : { ...line, transmission: item.transmission }
+    case 'circleBlocker':
+      return { ...optical, center: a, radius: item.radius }
+    case 'circleGlass':
+    case 'prism':
+    case 'slab':
+      return {
+        ...(kind === 'slab'
+          ? { ...line, thickness: item.thickness }
+          : { ...optical, center: a, radius: item.radius }),
+        angleDegrees: kind === 'prism' ? item.angle : undefined,
+        refractiveIndex: item.refractiveIndex,
+        dispersionMode: item.dispersion,
+        dispersionLevel: item.level,
+      }
     case 'grating':
+    case 'transmissionGrating':
     case 'concaveGrating':
-      return { ...(kind === 'grating' ? line : arc), grooveDensityLinesPerMillimeter: item.grooves }
+      return {
+        ...(kind === 'concaveGrating' ? arc : line),
+        grooveDensityLinesPerMillimeter: item.grooves,
+      }
     case 'aperture':
       return { ...line, openingSize: item.opening }
     case 'convexLens':
@@ -346,6 +405,8 @@ function encodeItem(item: Item) {
 export function serializeScene(scene: Scene, mode: Mode): string {
   const arrays: Record<string, object[]> = {}
   const byKind = new Map<Kind, object[]>()
+  // Older readers can still open documents that use only the original tools.
+  let version = mode === 'optical' ? 14 : versions[mode]
   for (const { field, kinds } of columns[mode]) {
     const rows: object[] = []
     arrays[field] = rows
@@ -356,8 +417,16 @@ export function serializeScene(scene: Scene, mode: Mode): string {
     if (!rows) invalid('kind')
     rows.push(encodeItem(item))
   }
+  if (mode === 'optical') {
+    for (const { field, since } of columns.optical) {
+      if (!since) continue
+      if (arrays[field].length) version = Math.max(version, since)
+      else delete arrays[field]
+    }
+    if (scene.items.some((i) => i.kind === 'splitter' && i.transmission !== 0.5)) version = 15
+  }
   const document = {
-    dataVersion: versions[mode],
+    dataVersion: version,
     sceneType: mode === 'optical' ? undefined : mode,
     scene: { name: scene.name, ...arrays, groups: mode === 'optical' ? scene.groups : undefined },
   }

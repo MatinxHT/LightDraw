@@ -72,6 +72,13 @@ h3 {
   color: var(--weak);
   font-size: 12px;
 }
+.left[data-mode='optical'] .palette button {
+  height: clamp(51px, calc((100dvh - 401px) / 10), 76px);
+  gap: 3px;
+}
+.left[data-mode='optical'] .palette .glyph {
+  height: 23px;
+}
 .palette button:hover {
   color: var(--text);
   background: var(--hover);

@@ -112,6 +112,11 @@ pub enum Kind {
     VerticalWire,
     Loop,
     VerticalLoop,
+    CircleGlass,
+    Prism,
+    Slab,
+    CircleBlocker,
+    TransmissionGrating,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -141,6 +146,9 @@ pub struct Element {
     pub potential: f64,
     pub current: f64,
     pub radius: f64,
+    pub refractive_index: f64,
+    pub thickness: f64,
+    pub transmission: f64,
 }
 
 impl Default for Element {
@@ -164,6 +172,9 @@ impl Default for Element {
             potential: 0.,
             current: 1.,
             radius: 80.,
+            refractive_index: 1.5,
+            thickness: 80.,
+            transmission: 0.5,
         }
     }
 }
@@ -173,7 +184,7 @@ impl Default for Element {
 const STRIDE: usize = 20;
 fn decode(row: &[f64]) -> Option<Element> {
     use Kind::*;
-    const KINDS: [Kind; 18] = [
+    const KINDS: [Kind; 23] = [
         PointSource,
         Beam,
         Mirror,
@@ -192,6 +203,11 @@ fn decode(row: &[f64]) -> Option<Element> {
         VerticalWire,
         Loop,
         VerticalLoop,
+        CircleGlass,
+        Prism,
+        Slab,
+        CircleBlocker,
+        TransmissionGrating,
     ];
     if row.iter().any(|n| !n.is_finite()) {
         return None;
@@ -216,6 +232,10 @@ fn decode(row: &[f64]) -> Option<Element> {
         potential: row[17],
         current: row[18],
         radius: row[19],
+        // Optical parameters share slots with the mutually exclusive field modes.
+        refractive_index: row[16],
+        thickness: row[17],
+        transmission: row[18],
     })
 }
 

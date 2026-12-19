@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import { CircleHelp, Download, Globe2, Magnet, Moon, Sun, Triangle, Zap } from 'lucide-react'
+import { version } from '../../package.json'
 import { names, type T } from '../i18n/catalog'
 import { modes, type Mode } from '../scene/model'
 import { Button } from './Controls'
@@ -36,7 +37,9 @@ export function Header({
     <header>
       <button className="brand" onClick={onAbout}>
         <img src="/lightdraw.svg" alt="" />
-        LightDraw
+        <span>
+          LightDraw <small>{version}</small>
+        </span>
       </button>
       <nav>
         {modes.map((m, j) => {

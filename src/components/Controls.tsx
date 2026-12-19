@@ -81,6 +81,33 @@ export function Glyph({ kind }: { kind: Tool }) {
         />
       )
       break
+    case 'circleGlass':
+    case 'circleBlocker':
+      shape = (
+        <circle
+          cx="16"
+          cy="14"
+          r="11"
+          stroke={kind === 'circleGlass' ? cyan : 'currentColor'}
+          fill={kind === 'circleGlass' ? cyan : 'currentColor'}
+          fillOpacity={kind === 'circleGlass' ? '.17' : '.65'}
+        />
+      )
+      break
+    case 'prism':
+      shape = <path stroke={cyan} fill={cyan} fillOpacity=".17" d="M16 3 29 25H3Z" />
+      break
+    case 'slab':
+      shape = <path stroke={cyan} fill={cyan} fillOpacity=".17" d="M13 3H25L19 25H7Z" />
+      break
+    case 'transmissionGrating':
+      shape = (
+        <g>
+          <path stroke={lavender} strokeDasharray="2 3" d="M13 3v22M17 3v22" />
+          <path stroke={gold} d="M2 14h28M17 14 28 5M17 14l11 9" />
+        </g>
+      )
+      break
     case 'mirror':
       shape = (
         <g stroke={cyan}>

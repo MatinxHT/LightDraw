@@ -5,6 +5,7 @@ import {
   angle,
   distance,
   isArc,
+  isDisk,
   isLine,
   isPoint,
   origin,
@@ -64,7 +65,20 @@ function segmentDistance(p: Point, a: Point, b: Point) {
   return distance(p, add(a, scale(v, t)))
 }
 
+// Same winding and dimensions as the glass boundaries in optics.rs.
+export function glassVertices(i: Item) {
+  if (i.kind === 'prism')
+    return [0, 120, 240].map((deg) => add(i.a, polar(i.angle + deg, i.radius)))
+  const offset = polar(angle(i.a, i.b) + 90, i.thickness / 2)
+  return [sub(i.a, offset), sub(i.b, offset), add(i.b, offset), add(i.a, offset)]
+}
+
 function itemDistance(i: Item, p: Point) {
+  if (isDisk(i.kind)) return Math.abs(distance(p, i.a) - i.radius)
+  if (i.kind === 'slab' || i.kind === 'prism') {
+    const v = glassVertices(i)
+    return Math.min(...v.map((a, k) => segmentDistance(p, a, v[(k + 1) % v.length])))
+  }
   if (isPoint(i.kind)) return distance(p, i.a)
   if (isLine(i.kind)) return segmentDistance(p, i.a, i.b)
   if (i.kind === 'verticalLoop') {
@@ -79,8 +93,21 @@ function itemDistance(i: Item, p: Point) {
 }
 
 export function hit(scene: Scene, p: Point, unit: number) {
-  return scene.items.findLast(
+  // An element inside glass stays selectable even if the glass was added last.
+  const edge = scene.items.findLast(
     (i) => itemDistance(i, p) * unit < (isPoint(i.kind) ? 16 : i.kind.endsWith('Lens') ? 14 : 10),
+  )
+  return (
+    edge ??
+    scene.items.findLast((i) => {
+      if (isDisk(i.kind)) return distance(p, i.a) < i.radius
+      if (i.kind !== 'prism' && i.kind !== 'slab') return false
+      const v = glassVertices(i)
+      return v.every((a, k) => {
+        const d = sub(v[(k + 1) % v.length], a)
+        return d.x * (p.y - a.y) >= d.y * (p.x - a.x)
+      })
+    })
   )
 }
 
@@ -88,7 +115,8 @@ export function bounds(i: Item) {
   let points = [i.a]
   if (isLine(i.kind)) points.push(i.b)
   if (i.kind === 'verticalLoop') points = loopEnds(i)
-  if (i.kind === 'loop')
+  if (i.kind === 'slab' || i.kind === 'prism') points = glassVertices(i)
+  if (i.kind === 'loop' || isDisk(i.kind))
     points = [sub(i.a, point(i.radius, i.radius)), add(i.a, point(i.radius, i.radius))]
   if (isArc(i.kind)) {
     const { start, half } = arcAngles(i)

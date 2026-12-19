@@ -64,7 +64,7 @@ See the [performance checks](../tests/README.md#performance) for the two benchma
 
 ### Wasm interface
 
-Rust owns both buffers. `prepare(count)` reserves space for up to 100,000 elements and returns the starting byte offset of the input. The caller writes 20 values per element through a `Float64Array`, covering type, geometry, state and physical parameters. Names, IDs and groups stay in the editor. When adding an element type, update `kinds` in `src/scene/model.ts`, the encoder in `src/simulation/engine.ts` and the decoder in `engine/src/lib.rs` together. Extend the [Wasm interface tests](../tests/kernel.test.ts) to cover the new type.
+Rust owns both buffers. `prepare(count)` reserves space for up to 100,000 elements and returns the starting byte offset of the input. The caller writes 20 values per element through a `Float64Array`, covering type, geometry, state and physical parameters. Optics reuses zero-based slots 16–18 for refractive index, slab thickness and splitter transmission respectively. Names, IDs and groups stay in the editor. When adding an element type, update `kinds` in `src/scene/model.ts`, the encoder in `src/simulation/engine.ts` and the decoder in `engine/src/lib.rs` together. Extend the [Wasm interface tests](../tests/kernel.test.ts) to cover the new type.
 
 `simulate(mode, density)` takes mode `0` for optics, `1` for electrostatics or `2` for magnetostatics. It returns the number of `f64` values in the output. `output()` returns the starting byte offset. Since Wasm memory can grow during the calculation, read the memory buffer again and copy the results before starting another simulation.
 
@@ -82,7 +82,7 @@ A `.lightdraw.json` file contains UTF-8 JSON. `scene.name` holds the scene name.
 
 | Scene | `sceneType` | Accepted `dataVersion` | Saved version | Required arrays in `scene` |
 | --- | --- | --- | --- | --- |
-| Geometric optics | Omitted or `"optical"` on input, omitted on save | 1–14 | 14 | `lightSources`, `mirrors` |
+| Geometric optics | Omitted or `"optical"` on input, omitted on save | 1–15 | 14 or 15 | `lightSources`, `mirrors` |
 | Electrostatics | `"electrostatic"` | 1 | 1 | `charges` |
 | Magnetostatics | `"magnetostatic"` | 1 | 1 | `conductors` |
 
@@ -121,28 +121,40 @@ A parallel beam of composite light passes through a converging lens in this exam
 | --- | --- |
 | `lightSources` | `position` locates a point source or the start of a line source. `kind` defaults to `point`. A `parallelLine` also needs `end`. `directionDegrees` sets the emission direction. `spreadDegrees` sets the fan angle of a point source and defaults to 360° |
 | `mirrors`, `beamSplitters`, `screens` | `start` and `end` define the finite segment of a plane mirror, beam splitter or screen |
+| `circleGlasses`, `circleBlockers` | A disk defined by `center` and `radius` |
+| `prisms` | An equilateral triangle with centre `center`, circumradius `radius` and a vertex at `angleDegrees` from the positive x-axis |
+| `glassSlabs` | `start` and `end` define the centreline. Measure `thickness` perpendicular to it |
+| `transmissionGratings` | Same segment geometry and groove density as a reflection grating |
 | `apertures` | `start` and `end` define the outer segment. `openingSize` sets the central opening width |
 | `concaveSphericalMirrors`, `convexSphericalMirrors` | `vertex` and `centerOfCurvature` determine the radius `R` by their separation. `arcAngleDegrees` defaults to 180°. The magnitude of the paraxial focal length is `R/2` |
 | `reflectionGratings`, `concaveGratings` | Use segment geometry for a plane grating and concave mirror geometry for a curved grating. `grooveDensityLinesPerMillimeter` defaults to 600 |
 | `lenses` | `start` and `end` define a thin lens. `kind` is `convex` or `concave`. `focalLength` is the magnitude of the reference focal length, initially 300 mm for new lenses. `dispersionMode` defaults to `none`. `dispersionLevel` ranges from 0 to 10 and defaults to 5 |
 
+Glass disks, disk stops, prisms, slabs, transmission gratings and splitter transmission other than 0.5 trigger version 15 on save. Other optical scenes use version 14. Splitter `transmission` ranges from 0 to 1 and defaults to 0.5. Glass accepts `refractiveIndex` from 1 to 4, defaults to 1.5 and shares the lens dispersion fields. Slab thickness, prism circumradius and disk radius must be at least 0.001 mm.
+
 Optical elements can include `id`, `name` and `isTemporarilyHidden`. Hidden elements stay visible on the canvas and are skipped during tracing. The reader fills in missing IDs and names and rejects duplicate non-empty IDs. Each entry in `groups` records `id`, `name`, `memberIds` and `primaryMemberId`. A group must retain at least two valid members after removing dangling references. Each element belongs to at most one group.
 
 #### Ray paths
 
-Each ray interacts with the nearest active surface. Concave mirrors reflect only on the side facing the centre of curvature. Convex mirrors reflect on the opposite side. Screens and opaque portions of apertures stop rays. Splitters divide incident intensity equally between reflected and transmitted rays. Each path allows 12 interactions. A ray with no hit extends 2,400 mm. A simulation can output up to 100,000 segments, with a budget of 16 million bounding box and surface tests combined. The UI warns when the simulation reaches either limit via the `capped()` export.
+Each ray interacts with the nearest active surface. Concave mirrors reflect only on the side facing the centre of curvature. Convex mirrors reflect on the opposite side. Screens and opaque portions of apertures stop rays. Disk stops intercept rays at their circumference. Splitters assign fractions T and 1 − T of the intensity to transmitted and reflected rays and skip zero-power branches. Each path allows 12 interactions. A ray with no hit extends 2,400 mm. A simulation can output up to 100,000 segments, with a budget of 16 million bounding box and surface tests combined. The UI warns when the simulation reaches either limit via the `capped()` export.
 
 Small scenes use a direct search. With at least 64 active surfaces, the tracer builds a bounding volume hierarchy (BVH) when density reaches 96 or it has traced 96 segments. Traversal prioritizes the closer subtree and skips regions that cannot improve the current hit. Arc bounds include endpoints and interior coordinate extrema. Ties preserve the same surface priorities and document order as direct search.
 
+#### Glass refraction and total internal reflection
+
+Slabs, equilateral prisms and glass disks use independent air–glass interfaces. Angles are measured from the normal. Snell’s law gives `n₁ sin θ₁ = n₂ sin θ₂`. At a glass-to-air interface, `n sin θ₁ > 1` triggers total internal reflection. Otherwise the tracer follows only the refracted ray and ignores partial Fresnel reflections and absorption. Sources can lie inside glass. Avoid overlapping solids, shared boundaries and rays aimed exactly at vertices.
+
+The teaching model uses `n(λ) = max(1, n₅₅₀ + B(1/λ² − 1/0.55²))`. Wavelength is in micrometres and clamped to 0.38–0.78 μm for this calculation. Normal dispersion uses `B = 0.002 × dispersionLevel` μm². Anomalous dispersion reverses its sign and no dispersion sets it to zero. The inspector shows the critical angle `arcsin(1/n₅₅₀)` for indices greater than 1.
+
 #### Spectrum and dispersion
 
-`spectrum` defaults to `monochromatic` and `wavelengthNanometers` to 580. A `composite` source stores a 550 nm reference and represents equal-strength components at 450, 550 and 650 nm. Mixed light appears yellow. A dispersive lens splits a composite beam once. Each component keeps its own wavelength through subsequent lenses.
+`spectrum` defaults to `monochromatic` and `wavelengthNanometers` to 580. A `composite` source stores a 550 nm reference and represents equal-strength components at 450, 550 and 650 nm. Mixed light appears yellow. A dispersive lens or glass element splits a composite beam once. Each component keeps its wavelength at subsequent surfaces.
 
 Let `t = clamp((λ − 550) / 100, −1, 1)` and `s = 0.05 × dispersionLevel`. Normal dispersion (`normal`) uses `f(λ) = f₀(1 + st)`. Anomalous dispersion (`anomalous`) uses `f(λ) = f₀(1 − st)`. The reference `f₀` corresponds to 550 nm and the minimum calculated focal length is 1 mm. In the example, blue, green and red light focus at `x = 225, 300, 375 mm` respectively. Mode `none` or level 0 disables dispersion.
 
 #### Diffraction
 
-Reflection gratings solve `sin βₘ = sin α + mλ/d` along the tangent at the hit point. Convert the actual wavelength `λ` from nanometres to millimetres and take `d` as the reciprocal of the groove density. Curved gratings use the local spherical normal. Only propagating orders among 0, ±1, ±2 and ±3 are traced. Order 0 reflects specularly and preserves the mixed spectrum. Higher orders use each component's wavelength individually. The relative intensity factors for absolute orders 0 through 3 are 0.9, 0.5, 0.25 and 0.1. They control visual contrast and cannot predict total energy efficiency.
+Reflection and transmission gratings solve `sin βₘ = sin α + mλ/d` along the tangent at the hit point. Convert the actual wavelength `λ` from nanometres to millimetres and take `d` as the reciprocal of the groove density. Curved gratings use the local spherical normal. Only propagating orders among 0, ±1, ±2 and ±3 are traced. Order 0 preserves the mixed spectrum. It reflects specularly at reflection gratings and continues straight through transmission gratings. Higher orders use each component's wavelength individually. The relative intensity factors for absolute orders 0 through 3 are 0.9, 0.5, 0.25 and 0.1. They control visual contrast and cannot predict total energy efficiency.
 
 ### Electrostatics
 

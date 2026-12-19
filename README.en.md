@@ -36,7 +36,7 @@ In **Optics**, select the lens in the **Lens dispersion** example. With normal d
 
 [![A parallel beam splits into blue, green and red rays as it passes through a convex lens](assets/web/optics.en.png)](assets/web/optics.en.png)
 
-Click the scene name in the toolbar to see more examples for the current canvas. There are nine examples across three canvases. You can also start with a blank scene and add sources, mirrors, apertures, gratings, charges, wires and loops.
+Click the scene name in the toolbar to see more examples for the current canvas. There are twelve examples across three canvases. You can also start with a blank scene and add sources, prisms, glass slabs, mirrors, apertures, gratings, charges, wires and loops.
 
 | Electrostatics | Magnetostatics |
 | --- | --- |

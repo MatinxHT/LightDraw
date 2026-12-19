@@ -3,6 +3,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { unzipSync } from 'fflate'
 import { readFile } from 'node:fs/promises'
+import pkg from '../../package.json' with { type: 'json' }
 
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
 const canvas = (p: Page) => p.locator('canvas[data-ready]')
@@ -34,8 +35,10 @@ test('offers the matching source and licenses without downloading them on startu
     performance.getEntriesByType('resource').map((r) => r.name),
   )
   expect(resources.some((url) => url.endsWith('/source.zip'))).toBe(false)
-  await button(p, '使用帮助').click()
+  await expect(p.locator('header .brand small')).toHaveText(pkg.version)
+  await p.locator('header .brand').click()
   const dialog = p.getByRole('dialog')
+  await expect(dialog.locator('.brand small')).toHaveText(`v${pkg.version}`)
   await expect(dialog.getByRole('link', { name: 'GPL-3.0-only' })).toHaveAttribute(
     'href',
     '/LICENSE.txt',
@@ -323,4 +326,61 @@ test('a continuous dispersion adjustment is one edit and language keeps custom n
   const data = JSON.parse((await readFile(await (await download).path())).toString())
   expect(data.scene.lenses[0].name).toBe('Demo lens')
   expect(data.scene.lightSources[0].name).toBe('Color beam 1')
+})
+
+test('glass examples update the trace and preserve new optics on disk', async ({ page: p }) => {
+  await button(p, '示例场景').click()
+  await button(p, '三棱镜色散').click()
+  await ready(p)
+  await expect(p.locator('footer')).toContainText('119 条光线段')
+  await expect(p.locator('aside.right')).toContainText('41.81°')
+  await p.getByRole('combobox', { name: '色散模式' }).selectOption('none')
+  await ready(p)
+  await expect(p.locator('footer')).toContainText('51 条光线段')
+  await label(p, '折射率').fill('1.33')
+  await label(p, '折射率').press('Enter')
+  await expect(p.locator('aside.right')).toContainText('48.75°')
+  const file = await save(p)
+  expect(JSON.parse(file.toString()).dataVersion).toBe(15)
+  await button(p, '示例场景').click()
+  await button(p, '玻璃砖全反射').click()
+  await ready(p)
+  await expect(label(p, '厚度')).toHaveValue('160')
+  await expect(p.locator('footer')).toContainText('68 条光线段')
+  await open(p, file)
+  await expect(p.locator('.picker')).toHaveText('三棱镜色散')
+  await button(p, '场景').click()
+  await button(p, '三棱镜 1').dblclick()
+  await expect(label(p, '折射率')).toHaveValue('1.33')
+  await expect(p.getByRole('combobox', { name: '色散模式' })).toHaveValue('none')
+})
+
+test('places optical tools and edits a splitter on a narrow canvas', async ({ page: p }) => {
+  await button(p, '新建空白场景').click()
+  await button(p, '深色主题').click()
+  await button(p, '使用英语').click()
+  await p.setViewportSize({ width: 390, height: 844 })
+  for (const [tool, field] of [
+    ['Prism', 'Circumradius'],
+    ['Glass disk', 'Radius'],
+    ['Glass slab', 'Thickness'],
+    ['Disk stop', 'Radius'],
+    ['Transmission grating', 'Grooves'],
+    ['Beam splitter', 'Transmission'],
+  ]) {
+    await button(p, 'Elements').click()
+    await button(p, tool).click()
+    await canvas(p).click({ position: { x: 130, y: 260 } })
+    await canvas(p).click({ position: { x: 200, y: 210 } })
+    await button(p, 'Properties').click()
+    await expect(label(p, field)).toBeVisible()
+    if (tool === 'Beam splitter') {
+      await label(p, field).fill('85')
+      await label(p, field).press('Enter')
+      await expect(p.locator('aside.right')).toContainText('15%')
+      await p.keyboard.press('Control+z')
+      await expect(label(p, field)).toHaveValue('50')
+    }
+    await button(p, 'Close properties').click()
+  }
 })

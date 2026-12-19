@@ -2,6 +2,8 @@
 
 import { readFile } from 'node:fs/promises'
 import { expect, it } from 'vitest'
+import { example } from '../src/scene/examples'
+import { zh } from '../src/i18n/catalog'
 import { compute } from '../src/simulation/engine'
 import { makeItem, point, toolItem } from '../src/scene/model'
 
@@ -98,4 +100,46 @@ it('signals the optical segment limit and clears the flag on a subsequent trace'
   expect(isCapped(instance)).toBe(true)
   compute(instance, { ...request, items: [source] })
   expect(isCapped(instance)).toBe(false)
+})
+
+it('transmits diffraction orders and scales splitter branches without tracing zero power', () => {
+  const beam = makeItem('beam', point(-100, 10), point(-100, -10))
+  const splitter = makeItem('splitter', point(0, -20), point(0, 20))
+  const trace = (item: typeof beam) =>
+    compute(instance, { mode: 'optical', items: [beam, item], density: 1 })
+  const split = trace({ ...splitter, transmission: 0.8 })
+  expect(split[11]).toBeCloseTo(0.2)
+  expect(split[17]).toBeCloseTo(0.8)
+  for (const transmission of [0, 1]) {
+    const data = trace({ ...splitter, transmission })
+    expect(data).toHaveLength(12)
+    expect(Math.sign(data[8])).toBe(transmission ? 1 : -1)
+    expect(data[11]).toBe(1)
+  }
+  const grating = makeItem('transmissionGrating', splitter.a, splitter.b)
+  const orders = trace({ ...grating, grooves: 1000 })
+  expect(orders).toHaveLength(24)
+  for (const start of [6, 12, 18]) expect(orders[start + 2]).toBeGreaterThan(0)
+  expect(orders[9]).toBeCloseTo(0)
+  expect(orders[15] / 2400).toBeCloseTo(-0.58)
+  expect(orders[21] / 2400).toBeCloseTo(0.58)
+})
+
+it('traces the glass examples and respects thickness, material and disk radius across Wasm', () => {
+  const trace = (items: ReturnType<typeof makeItem>[]) =>
+    compute(instance, { mode: 'optical', items, density: 1 })
+  const prism = trace(example('optical', 1, zh).items)
+  expect(prism).toHaveLength(42)
+  expect(prism[27]).toBeGreaterThan(prism[33])
+  expect(prism[33]).toBeGreaterThan(prism[39])
+  const [source, slab] = example('optical', 2, zh).items
+  const trapped = trace([source, slab])
+  expect(trapped).toHaveLength(24)
+  expect(trapped[3]).toBeCloseTo(-80)
+  expect(trapped[9]).toBeCloseTo(80)
+  expect(trace([source, { ...slab, refractiveIndex: 1.05 }])).toHaveLength(12)
+  const [beam, disk] = example('optical', 3, zh).items
+  expect(trace([beam, disk])).toHaveLength(18)
+  const stop = makeItem('circleBlocker', point(0, 0), point(44, 0))
+  expect(trace([beam, stop])[2]).toBeCloseTo(-44)
 })

@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import { names, type T } from '../i18n/catalog'
-import { makeItem, point, type Item, type Mode, type Scene } from './model'
+import { add, makeItem, point, polar, sub, type Item, type Mode, type Scene } from './model'
 
 type Example = [string, string, () => Item[]]
 function vertical(kind: Item['kind'], x: number, r: number) {
   return makeItem(kind, point(x, r), point(x, -r))
+}
+function tiltedBeam(x: number, y: number, angle: number, halfWidth: number) {
+  const center = point(x, y)
+  const offset = polar(angle + 90, halfWidth)
+  return makeItem('beam', add(center, offset), sub(center, offset))
 }
 export const examples: Record<Mode, Example[]> = {
   optical: [
@@ -16,6 +21,32 @@ export const examples: Record<Mode, Example[]> = {
         { ...vertical('beam', -355, 122), composite: true, wavelength: 550 },
         { ...vertical('convexLens', -105, 172), focal: 280, dispersion: 'normal', level: 6 },
         vertical('screen', 355, 214),
+      ],
+    ],
+    [
+      '三棱镜色散',
+      'Prism dispersion',
+      () => [
+        { ...tiltedBeam(-365, 60, -18.59, 4), composite: true, wavelength: 550 },
+        { ...makeItem('prism', point(-80, 0), point(-80, -180)), dispersion: 'normal', level: 8 },
+        vertical('screen', 365, 205),
+      ],
+    ],
+    [
+      '玻璃砖全反射',
+      'Total internal reflection',
+      () => [
+        tiltedBeam(-290, 0, -25, 16),
+        { ...makeItem('slab', point(-335, 0), point(335, 0)), thickness: 160 },
+      ],
+    ],
+    [
+      '圆形玻璃聚焦',
+      'Glass disk focus',
+      () => [
+        vertical('beam', -350, 102),
+        makeItem('circleGlass', point(-55, 0), point(105, 0)),
+        vertical('screen', 335, 180),
       ],
     ],
     [

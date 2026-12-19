@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { kinds, modes, type Item, type Mode } from '../scene/model'
+import { isGlass, kinds, modes, type Item, type Mode } from '../scene/model'
 
 export type RequestData = { mode: Mode; items: Item[]; density: number }
 export type Result = {
@@ -47,9 +47,10 @@ function encode(data: Float64Array, offset: number, i: Item) {
       i.grooves,
       i.focal,
       i.arc,
-      i.charge,
-      i.potential,
-      i.current,
+      // Keep the 20-value stride. Slots 16–18 depend on element kind.
+      isGlass(i.kind) ? i.refractiveIndex : i.charge,
+      i.kind === 'slab' ? i.thickness : i.potential,
+      i.kind === 'splitter' ? i.transmission : i.current,
       i.radius,
     ],
     offset,

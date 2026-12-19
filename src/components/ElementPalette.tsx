@@ -15,7 +15,7 @@ type Props = {
 
 export function ElementPalette({ mode, tool, t, choose, close }: Props) {
   return (
-    <aside className="left">
+    <aside className="left" data-mode={mode}>
       <div className="panel-head">
         <Box />
         {t('元件库', 'Elements')}

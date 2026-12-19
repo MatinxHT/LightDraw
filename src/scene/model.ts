@@ -21,6 +21,11 @@ export const kinds = [
   'verticalWire',
   'loop',
   'verticalLoop',
+  'circleGlass',
+  'prism',
+  'slab',
+  'circleBlocker',
+  'transmissionGrating',
 ] as const
 export type Mode = (typeof modes)[number]
 
@@ -54,6 +59,9 @@ export type Item = Named & {
   potential: number
   current: number
   radius: number
+  refractiveIndex: number
+  thickness: number
+  transmission: number
 }
 export type Group = { id: string; name: string; memberIds: string[]; primaryMemberId: string }
 export type Scene = Named & { items: Item[]; groups: Group[] }
@@ -70,10 +78,14 @@ export const polar = (degrees: number, length: number) =>
 export const isArc = (k: Kind) =>
   k === 'concaveMirror' || k === 'convexMirror' || k === 'concaveGrating'
 export const isLoop = (k: Kind) => k === 'loop' || k === 'verticalLoop'
+export const isGlass = (k: Kind) => k === 'circleGlass' || k === 'prism' || k === 'slab'
+export const isDisk = (k: Kind) => k === 'circleGlass' || k === 'circleBlocker'
+export const hasRadius = (k: Kind) => isDisk(k) || k === 'prism' || isLoop(k)
 export const isPoint = (k: Kind) => k === 'pointSource' || k === 'charge' || k === 'verticalWire'
 export const isSource = (k: Kind) => k === 'pointSource' || k === 'beam'
-export const isLine = (k: Kind) => !isPoint(k) && !isArc(k) && !isLoop(k)
-export const canRotate = (k: Kind) => k !== 'charge' && k !== 'verticalWire' && k !== 'loop'
+export const isLine = (k: Kind) => !isPoint(k) && !isArc(k) && !hasRadius(k)
+export const canRotate = (k: Kind) =>
+  k !== 'charge' && k !== 'verticalWire' && k !== 'loop' && !isDisk(k)
 export const origin = (i: Item) => (isLine(i.kind) ? scale(add(i.a, i.b), 0.5) : i.a)
 export const orientation = (i: Item) =>
   isLine(i.kind) || isArc(i.kind) ? angle(i.a, i.b) : i.angle
@@ -99,22 +111,30 @@ export function makeItem(kind: Kind, a: Point, b: Point = a): Item {
     name: '',
     kind,
     a,
-    b,
-    angle: kind === 'beam' ? angle(a, b) + 90 : kind === 'verticalLoop' ? angle(a, b) : 0,
+    b: isDisk(kind) || kind === 'prism' ? a : b,
+    angle:
+      kind === 'beam'
+        ? angle(a, b) + 90
+        : kind === 'verticalLoop' || kind === 'prism'
+          ? angle(a, b)
+          : 0,
     spread: kind === 'beam' ? 0 : 360,
     composite: false,
     hidden: false,
     dispersion: 'none',
     level: 5,
     wavelength: 580,
-    opening: Math.min(60, length * 0.3),
+    opening: isDisk(kind) || kind === 'prism' ? 0 : Math.min(60, length * 0.3),
     grooves: 600,
     focal: 300,
     arc: 180,
     charge: 1,
     potential: 0,
     current: 1,
-    radius: isLoop(kind) && length > 0 ? length : 80,
+    radius: hasRadius(kind) && length > 0 ? length : 80,
+    refractiveIndex: 1.5,
+    thickness: 80,
+    transmission: 0.5,
   }
 }
 
@@ -167,7 +187,9 @@ export function transform(
             a: move(i.a),
             b: move(i.b),
             angle:
-              isSource(i.kind) || i.kind === 'verticalLoop' ? (i.angle + rotation) % 360 : i.angle,
+              isSource(i.kind) || i.kind === 'verticalLoop' || i.kind === 'prism'
+                ? (i.angle + rotation) % 360
+                : i.angle,
           }
         : i,
     ),

@@ -3,7 +3,7 @@
 import { expect, it } from 'vitest'
 import { example } from '../src/scene/examples'
 import { zh } from '../src/i18n/catalog'
-import { fit, hit, primary, projection, selectionFor, zoomAt } from '../src/canvas/geometry'
+import { bounds, fit, hit, primary, projection, selectionFor, zoomAt } from '../src/canvas/geometry'
 import { commit, dirty, step, workspace } from '../src/scene/history'
 import {
   distance,
@@ -74,4 +74,19 @@ it('keeps the point under the cursor fixed in every coordinate system', () => {
     expect(distance(after.world(p), before.world(p))).toBeLessThan(1e-9)
     expect(distance(after.screen(after.world(p)), p)).toBeLessThan(1e-9)
   }
+})
+
+it('uses the entire glass footprint for picking and bounds while keeping enclosed sources accessible', () => {
+  const source = makeItem('pointSource', point(0, 0))
+  const slab = makeItem('slab', point(-200, 0), point(200, 0))
+  const scene = { name: '', items: [source, slab], groups: [] }
+  expect(hit(scene, point(0, 0), 1)).toBe(source)
+  expect(hit(scene, point(50, 30), 1)).toBe(slab)
+  expect(hit(scene, point(50, 55), 1)).toBeUndefined()
+  expect(bounds(slab)).toEqual({ left: -200, right: 200, top: -40, bottom: 40 })
+  const prism = makeItem('prism', point(0, 0), point(0, -100))
+  const moved = transform({ ...scene, items: [prism] }, [prism.id], point(0, 0), point(0, 0), 90)
+  expect(bounds(moved.items[0]).right).toBeCloseTo(100)
+  expect(hit(moved, point(30, 0), 1)).toBe(moved.items[0])
+  expect(hit(moved, point(80, 70), 1)).toBeUndefined()
 })

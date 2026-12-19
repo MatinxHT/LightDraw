@@ -25,7 +25,18 @@ impl Bounds {
     fn surface(surface: &Surface<'_>) -> Self {
         let element = surface.element;
         let mut bounds = match surface.shape {
-            Shape::Line { .. } => Self::pair(element.a, element.b),
+            Shape::Line {
+                midpoint,
+                tangent,
+                half_length,
+            } => {
+                let half = tangent * half_length;
+                Self::pair(midpoint - half, midpoint + half)
+            }
+            Shape::Circle => {
+                let half = Point::new(element.radius, element.radius);
+                Self::pair(element.a - half, element.a + half)
+            }
             Shape::Arc {
                 radius,
                 axis,

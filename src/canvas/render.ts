@@ -7,6 +7,7 @@ import {
   distance,
   handle,
   isArc,
+  isGlass,
   isLine,
   isPoint,
   origin,
@@ -18,7 +19,15 @@ import {
   type Point,
   type Scene,
 } from '../scene/model'
-import { arcAngles, bounds, clamp, loopEnds, primary, type Projection } from './geometry'
+import {
+  arcAngles,
+  bounds,
+  clamp,
+  glassVertices,
+  loopEnds,
+  primary,
+  type Projection,
+} from './geometry'
 
 type Context = CanvasRenderingContext2D
 type Preview = { item?: Item; box?: [Point, Point]; start?: Point }
@@ -228,7 +237,22 @@ function element(c: Context, i: Item, { dark, view }: Frame, selected = false) {
   c.lineWidth = 2
   c.lineCap = 'round'
   c.strokeStyle = muted
-  if (k === 'pointSource') {
+  if (isGlass(k) || k === 'circleBlocker') {
+    c.beginPath()
+    if (k === 'circleGlass' || k === 'circleBlocker') {
+      c.arc(a.x, a.y, i.radius * unit, 0, 2 * Math.PI)
+    } else {
+      const [first, ...rest] = glassVertices(i).map(screen)
+      c.moveTo(first.x, first.y)
+      for (const v of rest) c.lineTo(v.x, v.y)
+      c.closePath()
+    }
+    c.fillStyle = k === 'circleBlocker' ? muted : dark ? '#50caff22' : '#27b6e51c'
+    c.strokeStyle = k === 'circleBlocker' ? muted : selected ? (dark ? '#90eaff' : '#2668ce') : cyan
+    c.lineWidth = selected ? 2.4 : 1.6
+    c.fill()
+    c.stroke()
+  } else if (k === 'pointSource') {
     const color = light(i.composite ? 580 : i.wavelength, dark)
     c.shadowColor = color
     c.shadowBlur = 15
@@ -329,6 +353,11 @@ function element(c: Context, i: Item, { dark, view }: Frame, selected = false) {
         k === 'wire' ? green : i.potential === 0 ? muted : i.potential > 0 ? '#ff727b' : '#568ef8'
       segment(-half, half)
       if (k === 'wire' && i.current) arrow(c, point(0, 0), i.current > 0 ? 0 : 180, 12)
+    } else if (k === 'transmissionGrating') {
+      c.strokeStyle = dark ? '#c29eff' : '#8653c5'
+      c.setLineDash([2, 3])
+      segment(-half, half, -2)
+      segment(-half, half, 2)
     } else if (k === 'splitter') {
       c.lineWidth = 3
       c.strokeStyle = cyan
@@ -364,7 +393,11 @@ function label(c: Context, i: Item, { view, dark, t }: Frame, selected: boolean)
           ? i.current + ' A'
           : displayName(i, t)
   if (!text) return
-  const y = p.y + (isPoint(i.kind) || i.kind === 'verticalLoop' ? 33 : 23)
+  let y = p.y + (isPoint(i.kind) || i.kind === 'verticalLoop' ? 33 : 23)
+  if (selected && isGlass(i.kind) && canRotate(i.kind)) {
+    const q = view.screen(handle(i))
+    if (Math.abs(p.x - q.x) < 85 && Math.abs(y - q.y) < 20) y = q.y + 23
+  }
   c.save()
   c.font = '12px system-ui, sans-serif'
   c.textAlign = 'center'
@@ -403,7 +436,8 @@ export function drawElements(c: Context, frame: Frame, clear = true) {
   c.save()
   if (clear) c.clearRect(0, 0, width, height)
   const selected = new Set(selection)
-  for (const i of scene.items) element(c, i, frame, selected.has(i.id))
+  for (const i of scene.items) if (isGlass(i.kind)) element(c, i, frame, selected.has(i.id))
+  for (const i of scene.items) if (!isGlass(i.kind)) element(c, i, frame, selected.has(i.id))
   if (frame.labels && scene.items.length < 250)
     for (const i of scene.items) label(c, i, frame, selected.has(i.id))
   const { item, pivot } = primary(scene, selection)

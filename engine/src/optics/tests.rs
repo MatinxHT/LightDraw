@@ -277,7 +277,7 @@ fn lens_array(cols: usize, rows: usize) -> Vec<Element> {
 }
 
 fn compare_index_to_scan(scene: &[Element], rays: impl Iterator<Item = Ray>) {
-    let surfaces: Vec<_> = scene.iter().filter_map(Surface::new).collect();
+    let surfaces = Surface::collect(scene);
     let mut tree = bvh::Bvh::new(&surfaces);
     let mut budget = MAX_INTERSECTION_TESTS;
     for ray in rays {
@@ -310,6 +310,11 @@ fn indexed_hits_match_exhaustive_search_for_lines_arcs_and_openings() {
         Kind::Aperture,
         Kind::Grating,
         Kind::Splitter,
+        Kind::Slab,
+        Kind::Prism,
+        Kind::CircleGlass,
+        Kind::CircleBlocker,
+        Kind::TransmissionGrating,
     ];
     let mut scene = lens_array(14, 12);
     for (i, element) in scene.iter_mut().skip(1).enumerate() {
@@ -345,7 +350,7 @@ fn index_keeps_endpoint_tolerance_distant_hits_and_document_tie_order() {
     compare_index_to_scan(&scene, rays());
     scene.pop();
     compare_index_to_scan(&scene, rays());
-    let surfaces: Vec<_> = scene.iter().filter_map(Surface::new).collect();
+    let surfaces = Surface::collect(&scene);
     let mut tree = bvh::Bvh::new(&surfaces);
     // All leaves overlap: finding one candidate does not justify returning it
     // after the remaining work budget has been exhausted.
@@ -419,6 +424,125 @@ fn trace_benchmark() {
             "{cols} x {rows} lenses, {density} rays, {} segments: {:.1} µs",
             data.len() / STRIDE,
             samples[4]
+        );
+    }
+}
+
+#[test]
+fn slab_obeys_snell_at_both_faces_for_either_endpoint_order() {
+    let mut slab = Element {
+        thickness: 40.,
+        ..plane(Kind::Slab, 0.)
+    };
+    let source = Element {
+        angle: 30.,
+        ..beam(-40.)
+    };
+    for _ in 0..2 {
+        let paths = segments(&[source, slab], 1);
+        assert_eq!(paths.len(), 3);
+        near(paths[0][2], -20.);
+        near(paths[1][2], 20.);
+        near(direction(&paths[1]).y, 0.5 / 1.5);
+        near(direction(&paths[2]).distance(direction(&paths[0])), 0.);
+        std::mem::swap(&mut slab.a, &mut slab.b);
+    }
+}
+
+#[test]
+fn internal_source_reflects_above_critical_angle_and_escapes_below_it() {
+    let slab = Element {
+        thickness: 40.,
+        ..plane(Kind::Slab, 0.)
+    };
+    let source = Element {
+        angle: 45.,
+        a: Point::new(0., -1.),
+        b: Point::new(0., 1.),
+        ..beam(0.)
+    };
+    let paths = segments(&[source, slab], 1);
+    near(paths[0][2], 20.);
+    near(paths[1][2], -20.);
+    near(direction(&paths[1]).x, -direction(&paths[0]).x);
+    near(direction(&paths[1]).y, direction(&paths[0]).y);
+    let paths = segments(
+        &[
+            Element {
+                angle: 30.,
+                ..source
+            },
+            slab,
+        ],
+        1,
+    );
+    assert_eq!(paths.len(), 2);
+    near(direction(&paths[1]).y, 0.75);
+}
+
+#[test]
+fn circular_interfaces_refract_twice_skip_tangency_and_obey_bypass() {
+    let disk = Element {
+        kind: Kind::CircleGlass,
+        radius: 50.,
+        ..Element::default()
+    };
+    let paths = segments(&[beam(25.), disk], 1);
+    assert_eq!(paths.len(), 3);
+    near(paths[0][2], -25. * 3_f64.sqrt());
+    near(Point::new(paths[1][2], paths[1][3]).length(), 50.);
+    assert!(direction(&paths[2]).y < 0.);
+    near(direction(&paths[2]).length(), 1.);
+    assert_eq!(segments(&[beam(50.), disk], 1), segments(&[beam(50.)], 1));
+    assert_eq!(
+        segments(
+            &[
+                beam(0.),
+                Element {
+                    hidden: true,
+                    ..disk
+                }
+            ],
+            1
+        ),
+        segments(&[beam(0.)], 1)
+    );
+    let stop = Element {
+        kind: Kind::CircleBlocker,
+        ..disk
+    };
+    let paths = segments(&[beam(0.), stop], 1);
+    assert_eq!(paths.len(), 1);
+    near(paths[0][2], -50.);
+}
+
+#[test]
+fn prism_at_minimum_deviation_splits_once_and_reverses_color_order() {
+    let source = Element {
+        angle: 30. - 0.75_f64.asin().to_degrees(),
+        composite: true,
+        ..beam(23.)
+    };
+    let mut prism = Element {
+        kind: Kind::Prism,
+        radius: 50.,
+        angle: -90.,
+        ..Element::default()
+    };
+    let paths = segments(&[source, prism], 1);
+    assert_eq!(paths.len(), 3);
+    near(direction(&paths[1]).y, 0.);
+    near(direction(&paths[2]).y, -direction(&paths[0]).y);
+    for mode in [Dispersion::Normal, Dispersion::Anomalous] {
+        prism.dispersion = mode;
+        let paths = segments(&[source, prism], 1);
+        assert_eq!(paths.len(), 7);
+        near(paths[4][4], 450.);
+        near(paths[6][4], 650.);
+        near(direction(&paths[5]).y, -direction(&paths[0]).y);
+        assert_eq!(
+            direction(&paths[4]).y > direction(&paths[6]).y,
+            mode == Dispersion::Normal
         );
     }
 }

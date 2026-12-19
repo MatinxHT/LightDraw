@@ -51,6 +51,7 @@ enum Shape {
         tangent: Point,
         half_length: f64,
     },
+    Circle,
     Arc {
         radius: f64,
         axis: Point,
@@ -82,6 +83,11 @@ fn precedence(kind: Kind) -> u8 {
         Kind::Grating => 6,
         Kind::ConcaveGrating => 7,
         Kind::Splitter => 8,
+        Kind::CircleBlocker => 9,
+        Kind::TransmissionGrating => 10,
+        Kind::CircleGlass => 11,
+        Kind::Prism => 12,
+        Kind::Slab => 13,
         _ => unreachable!("only surfaces can intersect rays"),
     }
 }
@@ -109,11 +115,44 @@ fn nearest_linear<'a>(surfaces: &[Surface<'a>], ray: &Ray) -> Option<Hit<'a>> {
 }
 
 impl<'a> Surface<'a> {
-    fn new(element: &'a Element) -> Option<Self> {
-        if element.hidden {
-            return None;
+    fn collect(elements: &'a [Element]) -> Vec<Self> {
+        let mut surfaces = Vec::with_capacity(elements.len());
+        for element in elements.iter().filter(|e| !e.hidden) {
+            let a = element.a;
+            let b = element.b;
+            // Walk closed boundaries in positive angular order so that
+            // tangent.perp() always points into the glass.
+            let mut polygon = |vertices: &[Point]| {
+                let mut previous = vertices[vertices.len() - 1];
+                for &vertex in vertices {
+                    surfaces.extend(Self::edge(element, previous, vertex));
+                    previous = vertex;
+                }
+            };
+            match element.kind {
+                Kind::Prism => {
+                    let tip = Point::angle(element.angle.to_radians()) * element.radius;
+                    let side = tip.perp() * (3_f64.sqrt() / 2.);
+                    polygon(&[a + tip, a - tip / 2. + side, a - tip / 2. - side]);
+                }
+                Kind::Slab => {
+                    let offset = (b - a).normalized().perp() * (element.thickness / 2.);
+                    polygon(&[a - offset, b - offset, b + offset, a + offset]);
+                }
+                Kind::CircleGlass | Kind::CircleBlocker => {
+                    surfaces.push(Self {
+                        element,
+                        shape: Shape::Circle,
+                    });
+                }
+                _ => surfaces.extend(Self::edge(element, a, b)),
+            }
         }
-        let edge = element.b - element.a;
+        surfaces
+    }
+
+    fn edge(element: &'a Element, a: Point, b: Point) -> Option<Self> {
+        let edge = b - a;
         let length = edge.length();
         if length <= EPSILON {
             return None;
@@ -132,9 +171,12 @@ impl<'a> Surface<'a> {
             | Kind::ConvexLens
             | Kind::ConcaveLens
             | Kind::Grating
+            | Kind::TransmissionGrating
+            | Kind::Prism
+            | Kind::Slab
             | Kind::Screen
             | Kind::Aperture => Shape::Line {
-                midpoint: (element.a + element.b) / 2.0,
+                midpoint: (a + b) / 2.0,
                 tangent: edge / length,
                 half_length: length / 2.0,
             },
@@ -143,6 +185,9 @@ impl<'a> Surface<'a> {
         Some(Self { element, shape })
     }
 
+    // Keep the line fast path in the BVH leaf loop even with the curved
+    // branches present. This avoids a Wasm call for each candidate.
+    #[inline(always)]
     fn intersect(&self, ray: &Ray, far: f64) -> Option<Hit<'a>> {
         let element = self.element;
         let (distance, tangent) = match self.shape {
@@ -168,6 +213,23 @@ impl<'a> Surface<'a> {
                     return None;
                 }
                 (distance, tangent)
+            }
+            Shape::Circle => {
+                let to_center = element.a - ray.origin;
+                let chord_squared = element.radius.powi(2) - to_center.cross(ray.direction).powi(2);
+                // A tangent does not cross the boundary.
+                if chord_squared <= (EPSILON * element.radius).powi(2) {
+                    return None;
+                }
+                let half = chord_squared.sqrt();
+                let along = to_center.dot(ray.direction);
+                let near = along - half;
+                let distance = if near > EPSILON { near } else { along + half };
+                if distance <= EPSILON || distance > far {
+                    return None;
+                }
+                let radial = (ray.direction * distance - to_center).normalized();
+                (distance, radial.perp())
             }
             Shape::Arc {
                 radius,
@@ -237,6 +299,28 @@ fn refract(
     (axis + tangent * (slope + bend)).normalized()
 }
 
+/// Snell's law at an air/glass boundary. The sign of the normal
+/// component also handles sources placed directly inside a solid.
+fn glass_direction(direction: Point, tangent: Point, glass: &Element, wavelength: f64) -> Point {
+    // Two-term Cauchy model anchored at 550 nm. B is in µm².
+    let sign = match glass.dispersion {
+        Dispersion::None => 0.,
+        Dispersion::Normal => 1.,
+        Dispersion::Anomalous => -1.,
+    };
+    let b = sign * 0.002 * f64::from(glass.level.min(10));
+    let lambda = wavelength.clamp(380., 780.) / 1000.;
+    let n = (glass.refractive_index + b * (1. / lambda.powi(2) - 1. / 0.55_f64.powi(2))).max(1.);
+    let inward = tangent.perp();
+    let entering = direction.dot(inward) > 0.;
+    let sin = direction.dot(tangent) * if entering { 1. / n } else { n };
+    if sin.abs() > 1. {
+        return direction.reflect(inward).normalized();
+    }
+    let normal = if entering { inward } else { -inward };
+    tangent * sin + normal * (1. - sin * sin).sqrt()
+}
+
 fn interact(ray: Ray, hit: Hit<'_>, position: Point, mut emit: impl FnMut(Point, Spectrum, f64)) {
     let element = hit.element;
     let tangent = hit.tangent;
@@ -247,12 +331,21 @@ fn interact(ray: Ray, hit: Hit<'_>, position: Point, mut emit: impl FnMut(Point,
             emit(reflected(), ray.spectrum, 1.0);
         }
         Kind::Splitter => {
-            emit(reflected(), ray.spectrum, 0.5);
-            emit(ray.direction, ray.spectrum, 0.5);
+            let transmitted = element.transmission.clamp(0., 1.);
+            if transmitted < 1. {
+                emit(reflected(), ray.spectrum, 1. - transmitted);
+            }
+            if transmitted > 0. {
+                emit(ray.direction, ray.spectrum, transmitted);
+            }
         }
-        Kind::ConvexLens | Kind::ConcaveLens => {
-            let through =
-                |wavelength| refract(ray.direction, position, tangent, element, wavelength);
+        Kind::ConvexLens | Kind::ConcaveLens | Kind::CircleGlass | Kind::Prism | Kind::Slab => {
+            let through = |wavelength| match element.kind {
+                Kind::ConvexLens | Kind::ConcaveLens => {
+                    refract(ray.direction, position, tangent, element, wavelength)
+                }
+                _ => glass_direction(ray.direction, tangent, element, wavelength),
+            };
             if matches!(ray.spectrum, Spectrum::Composite)
                 && element.dispersion != Dispersion::None
                 && element.level > 0
@@ -268,15 +361,20 @@ fn interact(ray: Ray, hit: Hit<'_>, position: Point, mut emit: impl FnMut(Point,
                 );
             }
         }
-        Kind::Grating | Kind::ConcaveGrating => {
-            // Order zero is specular and therefore preserves the spectrum.
+        Kind::Grating | Kind::ConcaveGrating | Kind::TransmissionGrating => {
+            // Order zero preserves the spectrum.
             // Non-zero orders use the local tangent, even on a curved grating.
-            emit(reflected(), ray.spectrum, 0.9);
-            let incident = ray.direction.dot(tangent);
-            let outgoing = if ray.direction.dot(normal) >= 0.0 {
-                -normal
+            let zero = if element.kind == Kind::TransmissionGrating {
+                ray.direction
             } else {
+                reflected()
+            };
+            emit(zero, ray.spectrum, 0.9);
+            let incident = ray.direction.dot(tangent);
+            let outgoing = if zero.dot(normal) >= 0. {
                 normal
+            } else {
+                -normal
             };
             let mut diffract = |wavelength| {
                 let step = wavelength * 1e-6 * element.grooves;
@@ -356,7 +454,7 @@ pub fn trace(elements: &[Element], density: usize) -> (Vec<f64>, bool) {
     if sources.peek().is_none() {
         return (Vec::new(), false);
     }
-    let surfaces: Vec<_> = elements.iter().filter_map(Surface::new).collect();
+    let surfaces = Surface::collect(elements);
     let mut index = None;
     let mut budget = MAX_INTERSECTION_TESTS;
     let mut output = Vec::with_capacity(density.min(MAX_SEGMENTS) * STRIDE);

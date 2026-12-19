@@ -248,7 +248,7 @@ describe('Scene validation', () => {
     expect(() => parseScene(electric, 'optical')).toThrow(/matching/)
     expect(() => parseScene(electric, 'magnetostatic')).toThrow(/matching/)
     expect(() => parseScene(optical({}, 1), 'electrostatic')).toThrow(/matching/)
-    for (const version of [0, 1.5, 15]) {
+    for (const version of [0, 1.5, 16]) {
       expect(() => parseScene(optical({}, version), 'optical')).toThrow(/version/)
     }
   })
@@ -293,5 +293,65 @@ describe('Scene validation', () => {
     expect(() => serializeScene(scene, 'electrostatic')).toThrow(/kind/)
     mirror.a = { x: Number.NaN, y: 0 }
     expect(() => serializeScene(scene, 'optical')).toThrow()
+  })
+})
+
+describe('Version 15 optical files', () => {
+  it('preserves glass geometry, dispersion, stops, gratings and splitter settings', () => {
+    const scene = parseScene(
+      optical(
+        {
+          beamSplitters: [{ ...line, transmission: 0.22 }],
+          circleGlasses: [{ center: a, radius: 75, refractiveIndex: 1.33 }],
+          prisms: [
+            {
+              center: b,
+              radius: 110,
+              angleDegrees: -90,
+              dispersionMode: 'normal',
+              dispersionLevel: 7,
+            },
+          ],
+          glassSlabs: [{ ...line, thickness: 33, isTemporarilyHidden: true }],
+          circleBlockers: [{ center: b, radius: 23 }],
+          transmissionGratings: [{ ...line, grooveDensityLinesPerMillimeter: 430 }],
+        },
+        15,
+      ),
+      'optical',
+    )
+    expect(scene.items.map((i) => i.kind)).toEqual([
+      'splitter',
+      'circleGlass',
+      'prism',
+      'slab',
+      'circleBlocker',
+      'transmissionGrating',
+    ])
+    expect(scene.items[1].refractiveIndex).toBe(1.33)
+    expect(scene.items[2]).toMatchObject({
+      angle: -90,
+      radius: 110,
+      dispersion: 'normal',
+      level: 7,
+    })
+    const text = serializeScene(scene, 'optical')
+    expect(JSON.parse(text).dataVersion).toBe(15)
+    expect(parseScene(text, 'optical')).toEqual(scene)
+    const split = { ...scene, items: [scene.items[0]] }
+    expect(JSON.parse(serializeScene(split, 'optical')).dataVersion).toBe(15)
+    split.items[0].transmission = 0.5
+    expect(JSON.parse(serializeScene(split, 'optical')).dataVersion).toBe(14)
+  })
+  it('rejects invalid material, geometry and power settings', () => {
+    for (const fields of [
+      { beamSplitters: [{ ...line, transmission: 1.01 }] },
+      { circleGlasses: [{ center: a, radius: 10, refractiveIndex: 0.9 }] },
+      { glassSlabs: [{ ...line, thickness: 0 }] },
+      { prisms: [{ center: a, radius: -8 }] },
+      { circleBlockers: [{ center: a }] },
+      { transmissionGratings: [{ ...line, grooveDensityLinesPerMillimeter: 0 }] },
+    ])
+      expect(() => parseScene(optical(fields, 15), 'optical')).toThrow()
   })
 })

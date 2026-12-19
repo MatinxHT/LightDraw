@@ -31,15 +31,26 @@ Choose **New blank scene** to clear the current canvas. Select a tool from **Ele
 | Point source, Color point | Click to place. Point sources emit in all directions by default. Reduce the spread and rotate the source to aim a fan of rays |
 | Parallel beam, Color beam | Click the two ends of the emitting segment. Rays travel perpendicular to it. For a beam pointing right, click the lower end first, then directly above it |
 | Convex lens, Concave lens | Click the two ends. A convex lens converges a parallel beam and a concave lens spreads it out. New lenses have a 300 mm focal length |
-| Mirror, Beam splitter | Click the two ends of the surface. A splitter sends half the incident intensity into each of the reflected and transmitted beams |
+| Mirror, Beam splitter | Click the two ends of the surface. Set transmission from 0% to 100%. The rest is reflected. Both start at 50% |
 | Concave mirror, Convex mirror, Curved grating | Click the vertex, then the centre of curvature. Their separation gives the radius. The paraxial focal length has half that magnitude. The concave side faces the centre and the convex side faces away |
 | Screen, Aperture | Click the two ends. A screen stops incoming rays. An aperture leaves an adjustable central opening |
-| Grating | Click the two ends. Plane and curved gratings both let you set the groove density, initially 600 lines/mm |
+| Disk stop, Glass disk | Click the centre and a point on the rim. The stop blocks rays. The glass disk refracts them at entry and exit |
+| Prism | Click the centre and any vertex of the equilateral triangle. Edit the circumradius and angle to resize and rotate it |
+| Glass slab | Click both ends of its centreline, then set the thickness. All four faces refract light |
+| Reflection grating, Transmission grating | Click the two ends. The transmitted zero order continues straight ahead. Plane and curved gratings both let you set the groove density, initially 600 lines/mm |
 | Charge, Plate | Click once for a point charge in nC. Click the two ends of a plate and set its potential in V. Use 0 V for a grounded plate |
 | Wire, Vertical wire | For a wire in the plane, positive current flows from the first click to the second. Click once for a perpendicular wire with positive current pointing out of the canvas |
 | Loop, Vertical loop | Click the centre and then a point on the circle. The second point also sets the orientation of a vertical loop. Current is measured in A. Change its sign to reverse direction |
 
 Use **Spectrum** to switch between **Mono** and **Composite**. Monochromatic sources start at 580 nm. **Color point** and **Color beam** combine equal amounts of 450, 550 and 650 nm light. They appear yellow before dispersion. To separate the colours, direct a **Color beam** at a convex lens with dispersion enabled or at a grating.
+
+### Explore refraction and total internal reflection
+
+- In **Prism dispersion**, blue light bends more than red under normal dispersion. Switch to anomalous dispersion and check the order of the colours on the screen.
+- In **Total internal reflection**, the beam starts inside the slab at 65° to the normal of the long faces. At an index of 1.5 the critical angle is about 41.81° and the beam reflects twice. Set **Index (n)** to 1.05. The critical angle increases to about 72.25° and the beam exits through the top.
+- In **Glass disk focus**, shorten the parallel source and compare where the outer and near-axis rays converge.
+
+All three glass tools support refractive indices from 1 to 4 and adjustable dispersion. With dispersion enabled, the index and critical angle refer to 550 nm. Leave a gap between glass elements so their boundaries do not touch or overlap.
 
 ## Edit and navigate
 
@@ -70,7 +81,8 @@ Coordinates and lengths use millimetres. Positive Y points down in optics and up
 ## Save, open and export
 
 - Set the **Scene name** under **Scene**. **Save scene** downloads the current scene as a `.lightdraw.json` file. Keep it to continue editing or share an editable experiment. Check that the download finishes in your browser.
-- **Open scene** loads a file into the matching canvas. Switch to the correct simulation first. LightDraw reads optics files from versions 1–14 and version 1 electrostatics and magnetostatics files. Files may be up to 16 MiB. Invalid or mismatched files leave the current scene intact. Opening a file successfully starts a fresh undo history.
+- Optics scenes with glass, disk stops, transmission gratings or custom splitter ratios require version 15 and cannot be opened by older releases. Other optics scenes still save as version 14.
+- **Open scene** loads a file into the matching canvas. Switch to the correct simulation first. LightDraw reads optics files from versions 1–15 and version 1 electrostatics and magnetostatics files. Files may be up to 16 MiB. Invalid or mismatched files leave the current scene intact. Opening a file successfully starts a fresh undo history.
 - **Export PNG** downloads a picture of the canvas for use in a lesson. Set the zoom, grid and labels, then wait for **Ready**. The image has twice the canvas width and height and omits the selection handles. Save the scene separately to keep your edits.
 - Each canvas remembers up to 100 edits. A drag counts as one edit. A new edit clears the redo history. You can undo clearing the canvas. Panning, zooming and changes to density leave the scene content unchanged.
 - A dot next to a canvas name indicates unsaved edits. Before starting a blank scene, opening a file or loading an example, choose **Save**, **Discard** or **Cancel**. The unsaved marker disappears when you return to the last saved content. Your browser may warn you before leaving. Closing the page loses any unsaved edits and the undo history.

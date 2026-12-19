@@ -30,13 +30,15 @@ import {
   distance,
   handle,
   isArc,
-  isLoop,
+  hasRadius,
+  isDisk,
   isPoint,
   kindOf,
   point,
   sub,
   toolItem,
   transform,
+  type Tool,
   type Mode,
   type Point,
   type Scene,
@@ -67,6 +69,24 @@ type Drag = {
   pointer: number
 }
 
+function toolHint(tool: Tool, started: boolean, t: T) {
+  if (tool === 'select') return ''
+  if (tool === 'delete') return t('点击要删除的元件', 'Click an element to erase')
+  if (tool === 'pan') return t('拖动画布以平移', 'Drag to pan')
+  const kind = kindOf(tool)
+  if (isPoint(kind)) return t('点击画布放置', 'Click to place')
+  if (!started) {
+    if (hasRadius(kind)) return t('点击确定中心', 'Set the center')
+    if (kind === 'slab') return t('点击确定中线起点', 'Set the start of the centerline')
+    return t('点击确定起点', 'Click a starting point')
+  }
+  if (isArc(kind)) return t('点击确定曲率中心', 'Set the center of curvature')
+  if (kind === 'prism') return t('点击确定一个顶点', 'Set a vertex')
+  if (isDisk(kind)) return t('点击确定半径', 'Set the radius')
+  if (kind === 'slab') return t('点击确定中线终点', 'Set the end of the centerline')
+  return t('点击确定第二点', 'Click a second point')
+}
+
 export function Canvas({
   doc,
   mode,
@@ -94,21 +114,7 @@ export function Canvas({
   const active = draft ?? scene
   const { result, pending } = useSimulation(mode, active.items, density)
   const frame = { mode, t, scene: active, view: proj, selection, data: result?.data, ...display }
-  const hint = placing
-    ? isPoint(kindOf(tool))
-      ? t('点击画布放置', 'Click to place')
-      : start
-        ? isArc(kindOf(tool))
-          ? t('点击确定曲率中心', 'Set the center of curvature')
-          : t('点击确定第二点', 'Click a second point')
-        : isLoop(kindOf(tool))
-          ? t('点击确定圆心', 'Set the center')
-          : t('点击确定起点', 'Click a starting point')
-    : tool === 'delete'
-      ? t('点击要删除的元件', 'Click an element to erase')
-      : tool === 'pan'
-        ? t('拖动画布以平移', 'Drag to pan')
-        : ''
+  const hint = toolHint(tool, !!start, t)
 
   useLayoutEffect(() => {
     const el = canvas.current!

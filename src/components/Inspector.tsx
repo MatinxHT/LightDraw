@@ -23,11 +23,13 @@ import {
   handle,
   isArc,
   isLine,
-  isLoop,
+  hasRadius,
+  isGlass,
   isSource,
   itemTool,
   orientation,
   point,
+  rad,
   removeItems,
   resized,
   sub,
@@ -127,6 +129,8 @@ function Properties({ doc, change, mode, t }: Props) {
   const multi = selection.length > 1
   const arc = isArc(k),
     line = isLine(k),
+    glass = isGlass(k),
+    grating = k === 'grating' || k === 'transmissionGrating' || k === 'concaveGrating',
     lens = k === 'convexLens' || k === 'concaveLens'
   const length = distance(item.a, item.b)
   const rotation = orientation(item)
@@ -242,9 +246,24 @@ function Properties({ doc, change, mode, t }: Props) {
         {line &&
           !multi &&
           num(t('长度', 'Length'), length, 'mm', (n) => update(resized(item, n)), 0.001)}
-        {isLoop(k) &&
+        {k === 'slab' &&
           !multi &&
-          num(t('半径', 'Radius'), item.radius, 'mm', (radius) => update({ radius }), 0.001)}
+          num(
+            t('厚度', 'Thickness'),
+            item.thickness,
+            'mm',
+            (thickness) => update({ thickness }),
+            0.001,
+          )}
+        {hasRadius(k) &&
+          !multi &&
+          num(
+            k === 'prism' ? t('外接圆半径', 'Circumradius') : t('半径', 'Radius'),
+            item.radius,
+            'mm',
+            (radius) => update({ radius }),
+            0.001,
+          )}
         {arc && !multi && (
           <>
             {num(t('曲率半径', 'Radius'), length, 'mm', (n) => update(resized(item, n)), 0.001)}
@@ -292,7 +311,13 @@ function Properties({ doc, change, mode, t }: Props) {
       </Section>
       {!multi &&
         mode === 'optical' &&
-        (lens || arc || isSource(k) || k === 'aperture' || k === 'grating' || k === 'splitter') && (
+        (lens ||
+          glass ||
+          arc ||
+          isSource(k) ||
+          k === 'aperture' ||
+          grating ||
+          k === 'splitter') && (
           <Section title={t('光学参数', 'Optics')}>
             {isSource(k) && (
               <>
@@ -339,15 +364,26 @@ function Properties({ doc, change, mode, t }: Props) {
                 (n) => update(resized(item, n * 2)),
                 0.001,
               )}
-            {lens && (
+            {glass &&
+              num(
+                t('折射率', 'Index (n)'),
+                item.refractiveIndex,
+                '',
+                (refractiveIndex) => update({ refractiveIndex }),
+                1,
+                4,
+              )}
+            {glass && item.refractiveIndex > 1 && (
+              <div className="field">
+                {t('临界角', 'Critical angle')}
+                {item.dispersion !== 'none' && ' (550 nm)'}
+                <strong>{(Math.asin(1 / item.refractiveIndex) / rad).toFixed(2)}°</strong>
+              </div>
+            )}
+            {lens &&
+              num(t('焦距', 'Focal length'), item.focal, 'mm', (focal) => update({ focal }), 0.001)}
+            {(lens || glass) && (
               <>
-                {num(
-                  t('焦距', 'Focal length'),
-                  item.focal,
-                  'mm',
-                  (focal) => update({ focal }),
-                  0.001,
-                )}
                 <label className="field">
                   {t('色散模式', 'Dispersion')}
                   <select
@@ -386,10 +422,20 @@ function Properties({ doc, change, mode, t }: Props) {
               </>
             )}
             {k === 'splitter' && (
-              <div className="field">
-                {t('反射 / 透射', 'Reflect / transmit')}
-                <strong>50 / 50</strong>
-              </div>
+              <>
+                {num(
+                  t('透射率', 'Transmission'),
+                  item.transmission * 100,
+                  '%',
+                  (value) => update({ transmission: value / 100 }),
+                  0,
+                  100,
+                )}
+                <div className="field">
+                  {t('反射率', 'Reflection')}
+                  <strong>{+((1 - item.transmission) * 100).toFixed(4)}%</strong>
+                </div>
+              </>
             )}
             {k === 'aperture' &&
               num(
@@ -400,7 +446,7 @@ function Properties({ doc, change, mode, t }: Props) {
                 0,
                 length,
               )}
-            {(k === 'grating' || k === 'concaveGrating') &&
+            {grating &&
               num(
                 t('刻线密度', 'Grooves'),
                 item.grooves,
