@@ -9,6 +9,7 @@ import {
   isArc,
   isGlass,
   isLine,
+  isMass,
   isPoint,
   origin,
   point,
@@ -20,6 +21,12 @@ import {
   type Scene,
 } from '../scene/model'
 import {
+  gravitationalFieldAt,
+  velocityHandlePoint,
+  velocityTip,
+  type GravityBody,
+} from '../simulation/gravity'
+import {
   arcAngles,
   bounds,
   clamp,
@@ -30,7 +37,21 @@ import {
 } from './geometry'
 
 type Context = CanvasRenderingContext2D
-type Preview = { item?: Item; box?: [Point, Point]; start?: Point }
+type Preview = {
+  item?: Item
+  box?: [Point, Point]
+  start?: Point
+  ghost?: { pos: Point; radius: number; mass: number }
+}
+export type GravityVisual = {
+  bodies: GravityBody[]
+  trails?: Map<string, Point[]>
+  predictions?: Map<string, Point[]>
+  showField: boolean
+  showVectors: boolean
+  playing: boolean
+  velocityBadge?: { tip: Point; speed: number; angleDeg: number }
+}
 export type Display = { dark: boolean; grid: boolean; labels: boolean }
 type Frame = Display & {
   t: T
@@ -40,6 +61,7 @@ type Frame = Display & {
   selection: string[]
   data?: Float64Array
   preview?: Preview
+  gravity?: GravityVisual
 }
 
 function line(c: Context, a: Point, b: Point) {
@@ -160,21 +182,21 @@ function rays(c: Context, { data, dark, view }: Frame) {
   c.restore()
 }
 
-function fields(c: Context, { data, dark, view, mode }: Frame) {
-  if (!data) return
+function drawFieldBuffer(
+  c: Context,
+  data: Float64Array,
+  color: string,
+  dark: boolean,
+  view: Projection,
+) {
   const { x, y, unit, width, height } = view
-  const color =
-    mode === 'electrostatic' ? (dark ? '#72c7ff' : '#1d76cb') : dark ? '#58dfbc' : '#069579'
-  c.save()
-  c.lineWidth = 1.3
-  c.lineJoin = 'round'
   for (let j = 0; j < data.length;) {
     const count = data[j++]
     if (count === 0) {
       const p = point(x + data[j++] * unit, y - data[j++] * unit),
         value = data[j++]
       if (p.x < 0 || p.y < 0 || p.x > width || p.y > height) continue
-      const shade = value > 0 ? (dark ? '#74bbff' : '#297eda') : dark ? '#ef8df2' : '#bc4cbe'
+      const shade = value > 0 ? (dark ? '#4ade80' : '#16a34a') : dark ? '#22c55e' : '#15803d'
       c.strokeStyle = shade
       const radius = clamp(1.3 + Math.log1p(Math.abs(value) * 1e6) * 1.1, 1.4, 4)
       if (value > 0) dot(c, p, radius * 0.72, shade)
@@ -208,6 +230,22 @@ function fields(c: Context, { data, dark, view, mode }: Frame) {
     c.stroke(path)
     c.globalAlpha = 1
   }
+}
+
+function fields(c: Context, { data, dark, view }: Frame) {
+  if (!data || !data.length) return
+  const electricLen = data[0]
+  const electricData = data.subarray(1, 1 + electricLen)
+  const magneticData = data.subarray(1 + electricLen)
+  c.save()
+  c.lineWidth = 1.3
+  c.lineJoin = 'round'
+  if (magneticData.length) {
+    drawFieldBuffer(c, magneticData, dark ? '#4ade80' : '#16a34a', dark, view)
+  }
+  if (electricData.length) {
+    drawFieldBuffer(c, electricData, dark ? '#60b8ff' : '#1d76cb', dark, view)
+  }
   c.restore()
 }
 
@@ -222,7 +260,204 @@ function conductor(c: Context, p: Point, current: number, dark: boolean) {
   }
 }
 
-function element(c: Context, i: Item, { dark, view }: Frame, selected = false) {
+function massColor(mass: number, dark: boolean) {
+  if (mass >= 300)
+    return {
+      fill: dark ? '#ffb94a' : '#e49108',
+      edge: dark ? '#ffe09e' : '#b26b00',
+      glow: dark ? '#ffb94a55' : '#e4910838',
+      trail: dark ? '#ffc86a' : '#d68500',
+    }
+  if (mass >= 40)
+    return {
+      fill: dark ? '#9a80ff' : '#6c4ee8',
+      edge: dark ? '#d2c5ff' : '#4a31b8',
+      glow: dark ? '#9a80ff44' : '#6c4ee826',
+      trail: dark ? '#b29cff' : '#6c4ee8',
+    }
+  return {
+    fill: dark ? '#56a6ff' : '#2675e8',
+    edge: dark ? '#b3d6ff' : '#1651ad',
+    glow: dark ? '#56a6ff38' : '#2675e824',
+    trail: dark ? '#6db4ff' : '#2271e3',
+  }
+}
+
+function drawGravityField(c: Context, { gravity, dark, view }: Frame) {
+  if (!gravity || !gravity.showField || !gravity.bodies.length) return
+  const { width, height, unit, screen, world } = view
+  const bodies = gravity.bodies
+  const stepPx = 54
+  const stepWorld = stepPx / unit
+  const topLeft = world(point(0, 0))
+  const bottomRight = world(point(width, height))
+  const minX = Math.floor(Math.min(topLeft.x, bottomRight.x) / stepWorld) * stepWorld
+  const maxX = Math.ceil(Math.max(topLeft.x, bottomRight.x) / stepWorld) * stepWorld
+  const minY = Math.floor(Math.min(topLeft.y, bottomRight.y) / stepWorld) * stepWorld
+  const maxY = Math.ceil(Math.max(topLeft.y, bottomRight.y) / stepWorld) * stepWorld
+
+  c.save()
+  c.lineWidth = 1.25
+  c.lineCap = 'round'
+  const baseColor = dark ? '138, 174, 248' : '66, 108, 184'
+
+  for (let wx = minX; wx <= maxX; wx += stepWorld) {
+    for (let wy = minY; wy <= maxY; wy += stepWorld) {
+      let inside = false
+      for (const b of bodies) {
+        const dx = wx - b.x
+        const dy = wy - b.y
+        const r = b.radius + 6 / unit
+        if (dx * dx + dy * dy < r * r) {
+          inside = true
+          break
+        }
+      }
+      if (inside) continue
+      const g = gravitationalFieldAt(bodies, wx, wy)
+      const mag = Math.hypot(g.x, g.y)
+      if (mag < 1e-4) continue
+      const len = clamp(4 + Math.log1p(mag / 25) * 7.5, 5, 22)
+      const alpha = clamp(0.16 + Math.log1p(mag / 40) * 0.16, 0.16, 0.56)
+      const p = screen(point(wx, wy))
+      if (p.x < -20 || p.y < -20 || p.x > width + 20 || p.y > height + 20) continue
+      const ux = g.x / mag
+      const uy = (g.y / mag) * view.sign
+      const start = point(p.x - ux * len * 0.45, p.y - uy * len * 0.45)
+      const end = point(p.x + ux * len * 0.55, p.y + uy * len * 0.55)
+      c.strokeStyle = `rgba(${baseColor}, ${alpha.toFixed(3)})`
+      line(c, start, end)
+      arrow(c, end, Math.atan2(uy, ux) / rad, 4.2)
+    }
+  }
+  c.restore()
+}
+
+function drawGravityPaths(c: Context, { gravity, dark, view }: Frame) {
+  if (!gravity) return
+  const { screen } = view
+  const byId = new Map(gravity.bodies.map((b) => [b.id, b]))
+
+  // Predicted trajectories (dashed, shown when paused / editing / placing)
+  if (gravity.predictions && gravity.predictions.size > 0) {
+    c.save()
+    c.lineWidth = 1.6
+    c.setLineDash([5, 5])
+    c.lineCap = 'round'
+    c.lineJoin = 'round'
+    for (const [id, pts] of gravity.predictions) {
+      if (pts.length < 2) continue
+      const body = byId.get(id)
+      const palette = massColor(body?.mass ?? 10, dark)
+      c.strokeStyle = palette.trail
+      c.globalAlpha = id === '__preview__' ? 0.88 : dark ? 0.55 : 0.62
+      c.beginPath()
+      const first = screen(pts[0])
+      c.moveTo(first.x, first.y)
+      for (let k = 1; k < pts.length; k++) {
+        const pt = screen(pts[k])
+        c.lineTo(pt.x, pt.y)
+      }
+      c.stroke()
+    }
+    c.restore()
+  }
+
+  // Motion trails (solid, fading behind bodies during/after playback)
+  if (gravity.trails && gravity.trails.size > 0) {
+    c.save()
+    c.lineWidth = 2
+    c.lineCap = 'round'
+    c.lineJoin = 'round'
+    for (const [id, pts] of gravity.trails) {
+      if (pts.length < 2) continue
+      const body = byId.get(id)
+      const palette = massColor(body?.mass ?? 10, dark)
+      const segs = 4
+      for (let s = 0; s < segs; s++) {
+        const i0 = Math.floor((s * (pts.length - 1)) / segs)
+        const i1 = Math.floor(((s + 1) * (pts.length - 1)) / segs)
+        if (i1 <= i0) continue
+        c.strokeStyle = palette.trail
+        c.globalAlpha = ((s + 1) / segs) * (dark ? 0.72 : 0.68)
+        c.beginPath()
+        const p0 = screen(pts[i0])
+        c.moveTo(p0.x, p0.y)
+        for (let k = i0 + 1; k <= i1; k++) {
+          const pk = screen(pts[k])
+          c.lineTo(pk.x, pk.y)
+        }
+        c.stroke()
+      }
+    }
+    c.restore()
+  }
+}
+
+function drawMassVectors(c: Context, i: Item, frame: Frame, selected: boolean) {
+  const { dark, view, gravity } = frame
+  const { screen, unit } = view
+  const center = screen(i.a)
+  const showVectors = gravity?.showVectors ?? true
+
+  // Net gravitational force vector F
+  if (showVectors && gravity) {
+    const body = gravity.bodies.find((b) => b.id === i.id)
+    if (body) {
+      const fMag = Math.hypot(body.fx, body.fy)
+      if (fMag > 1e-3) {
+        const len = clamp(14 + Math.log1p(fMag / 600) * 14, 14, 72)
+        const ux = body.fx / fMag
+        const uy = (body.fy / fMag) * view.sign
+        const end = point(center.x + ux * len, center.y + uy * len)
+        c.save()
+        c.strokeStyle = dark ? '#ff8b66' : '#dc5526'
+        c.lineWidth = 1.9
+        c.setLineDash([4, 3])
+        line(c, center, end)
+        c.setLineDash([])
+        arrow(c, end, Math.atan2(uy, ux) / rad, 7)
+        c.restore()
+      }
+    }
+  }
+
+  // Velocity vector v
+  const speed = Math.hypot(i.vx, i.vy)
+  const tipWorld = velocityTip(i)
+  const tip = screen(tipWorld)
+  const arrowPx = distance(center, tip)
+  const vColor = dark ? '#45e5c1' : '#088c74'
+
+  if (arrowPx >= 2 && (showVectors || selected)) {
+    c.save()
+    c.strokeStyle = vColor
+    c.lineWidth = selected ? 2.5 : 2
+    line(c, center, tip)
+    arrow(c, tip, Math.atan2(tip.y - center.y, tip.x - center.x) / rad, selected ? 9 : 7.5)
+    c.restore()
+  }
+
+  // Velocity handle when selected and paused
+  if (selected && !gravity?.playing) {
+    const h = screen(velocityHandlePoint(i, unit))
+    c.save()
+    if (speed * 0.75 * unit < 8) {
+      c.strokeStyle = vColor
+      c.lineWidth = 1.3
+      c.setLineDash([3, 3])
+      line(c, center, h)
+      c.setLineDash([])
+      dot(c, h, 5.5, dark ? '#122434' : '#ffffff', vColor)
+    } else {
+      dot(c, h, 5.5, '#ffffff', vColor)
+    }
+    c.restore()
+  }
+}
+
+function element(c: Context, i: Item, frame: Frame, selected = false) {
+  const { dark, view } = frame
   const { screen, unit } = view
   const a = screen(i.a),
     b = screen(i.b),
@@ -237,6 +472,29 @@ function element(c: Context, i: Item, { dark, view }: Frame, selected = false) {
   c.lineWidth = 2
   c.lineCap = 'round'
   c.strokeStyle = muted
+  if (k === 'mass') {
+    const r = Math.max(4, i.radius * unit)
+    const palette = massColor(i.mass, dark)
+    const grad = c.createRadialGradient(a.x - r * 0.32, a.y - r * 0.32, r * 0.12, a.x, a.y, r)
+    grad.addColorStop(0, '#ffffffcc')
+    grad.addColorStop(0.28, palette.fill)
+    grad.addColorStop(1, palette.edge)
+    if (i.mass >= 300 || selected) {
+      c.shadowColor = palette.glow
+      c.shadowBlur = i.mass >= 300 ? 18 : 10
+    }
+    c.beginPath()
+    c.arc(a.x, a.y, r, 0, Math.PI * 2)
+    c.fillStyle = grad
+    c.fill()
+    c.shadowBlur = 0
+    c.lineWidth = selected ? 2.4 : 1.5
+    c.strokeStyle = selected ? (dark ? '#8cc2ff' : '#1b60d1') : palette.edge
+    c.stroke()
+    c.restore()
+    drawMassVectors(c, i, frame, selected)
+    return
+  }
   if (isGlass(k) || k === 'circleBlocker') {
     c.beginPath()
     if (k === 'circleGlass' || k === 'circleBlocker') {
@@ -391,7 +649,14 @@ function label(c: Context, i: Item, { view, dark, t }: Frame, selected: boolean)
         ? i.potential + ' V'
         : ['wire', 'verticalWire', 'verticalLoop', 'loop'].includes(i.kind)
           ? i.current + ' A'
-          : displayName(i, t)
+          : i.kind === 'mass'
+            ? (() => {
+                const v = Math.hypot(i.vx, i.vy)
+                return v >= 0.5
+                  ? `${+i.mass.toFixed(1)} kg · ${Math.round(v)} mm/s`
+                  : `${+i.mass.toFixed(1)} kg`
+              })()
+            : displayName(i, t)
   if (!text) return
   let y = p.y + (isPoint(i.kind) || i.kind === 'verticalLoop' ? 33 : 23)
   if (selected && isGlass(i.kind) && canRotate(i.kind)) {
@@ -426,7 +691,10 @@ export function drawSimulation(c: Context, frame: Frame) {
   c.fillRect(0, 0, width, height)
   if (frame.grid) drawGrid(c, frame)
   if (mode === 'optical') rays(c, frame)
-  else fields(c, frame)
+  else if (mode === 'gravitational') {
+    drawGravityField(c, frame)
+    drawGravityPaths(c, frame)
+  } else fields(c, frame)
   c.restore()
 }
 
@@ -464,14 +732,65 @@ export function drawElements(c: Context, frame: Frame, clear = true) {
           c.arc(center.x, center.y, 20, 0, Math.PI * 2)
           c.strokeStyle = accent
           c.stroke()
+        } else if (isMass(i.kind)) {
+          const center = screen(i.a)
+          c.beginPath()
+          c.arc(center.x, center.y, Math.max(4, i.radius * view.unit) + 5, 0, Math.PI * 2)
+          c.strokeStyle = accent
+          c.setLineDash([4, 3])
+          c.stroke()
+          c.setLineDash([])
         } else dot(c, screen(origin(i)), 4.5, '#3484fe', 'white')
       }
   }
-  if (preview?.item) {
-    c.globalAlpha = 0.7
-    element(c, preview.item, frame)
+  if (preview?.ghost) {
+    const center = screen(preview.ghost.pos)
+    const r = Math.max(4, preview.ghost.radius * view.unit)
+    const palette = massColor(preview.ghost.mass, dark)
+    c.save()
+    c.globalAlpha = 0.45
+    c.beginPath()
+    c.arc(center.x, center.y, r, 0, Math.PI * 2)
+    c.fillStyle = palette.fill
+    c.fill()
+    c.setLineDash([4, 3])
+    c.lineWidth = 1.6
+    c.strokeStyle = palette.edge
+    c.stroke()
+    c.restore()
   }
-  if (preview?.start) dot(c, screen(preview.start), 4, accent)
+  if (preview?.item) {
+    c.save()
+    c.globalAlpha = preview.item.kind === 'mass' ? 0.85 : 0.7
+    element(c, preview.item, frame, preview.item.kind === 'mass')
+    c.restore()
+  }
+  if (preview?.start && preview.item?.kind !== 'mass') dot(c, screen(preview.start), 4, accent)
+  if (frame.gravity?.velocityBadge) {
+    const { tip, speed, angleDeg } = frame.gravity.velocityBadge
+    const p = screen(tip)
+    const badge =
+      speed < 0.05
+        ? frame.t('v = 0 (静止)', 'v = 0 (stationary)')
+        : `v = ${speed.toFixed(1)} mm/s · ${angleDeg.toFixed(1)}°`
+    c.save()
+    c.font = '600 12px ui-monospace, system-ui, sans-serif'
+    c.textAlign = 'center'
+    c.textBaseline = 'middle'
+    const w = c.measureText(badge).width + 18
+    const bx = clamp(p.x, w / 2 + 8, width - w / 2 - 8)
+    const by = clamp(p.y - 24, 18, height - 18)
+    c.fillStyle = dark ? '#0f1b2de8' : '#ffffffeb'
+    c.strokeStyle = dark ? '#45e5c1aa' : '#088c74aa'
+    c.lineWidth = 1.2
+    c.beginPath()
+    c.roundRect(bx - w / 2, by - 13, w, 26, 7)
+    c.fill()
+    c.stroke()
+    c.fillStyle = dark ? '#7ef7dc' : '#066d5a'
+    c.fillText(badge, bx, by)
+    c.restore()
+  }
   if (preview?.box) {
     const [a, b] = preview.box.map(screen)
     c.fillStyle = '#418eff28'

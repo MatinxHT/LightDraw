@@ -102,13 +102,13 @@ const cases = [
   ['electric / 256 panels', 1, 96, stack],
   [
     'magnet / opposing wires',
-    2,
-    16,
+    1,
+    32,
     [item('verticalWire', -130, 0), item('verticalWire', 130, 0, { current: -1 })],
   ],
-  ['magnet / planar loop', 2, 16, [item('loop', 0, 0, { radius: 155 })]],
-  ['magnet / vertical loop', 2, 16, [item('verticalLoop', 0, 0, { radius: 150 })]],
-  ['magnet / eight vertical loops', 2, 48, coils],
+  ['magnet / planar loop', 1, 32, [item('loop', 0, 0, { radius: 155 })]],
+  ['magnet / vertical loop', 1, 32, [item('verticalLoop', 0, 0, { radius: 150 })]],
+  ['magnet / eight vertical loops', 1, 96, coils],
 ]
 
 function benchmark([scene, mode, density, items]) {

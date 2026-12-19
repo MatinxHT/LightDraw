@@ -33,19 +33,24 @@ it('orients electric field lines from positive to negative and preserves earlier
   const source = makeItem('charge', point(-100, 0))
   const sink = makeItem('charge', point(100, 0))
   sink.charge = -1
-  const data = compute(instance, { mode: 'electrostatic', items: [source, sink], density: 24 })
-  const last = 2 * data[0] - 1
-  expect([...data.slice(1, 3)]).toEqual([-100, 0])
-  expect([...data.slice(last, last + 2)]).toEqual([100, 0])
+  const data = compute(instance, { mode: 'electromagnetic', items: [source, sink], density: 24 })
+  const electricLen = data[0]
+  expect(electricLen).toBe(data.length - 1)
+  const electric = data.subarray(1, 1 + electricLen)
+  const last = 2 * electric[0] - 1
+  expect([...electric.slice(1, 3)]).toEqual([-100, 0])
+  expect([...electric.slice(last, last + 2)]).toEqual([100, 0])
   const copy = data.slice()
-  compute(instance, { mode: 'electrostatic', items: [source], density: 96 })
+  compute(instance, { mode: 'electromagnetic', items: [source], density: 96 })
   expect(data).toEqual(copy)
 })
 
-it('packs signed Bz samples and follows the right-hand rule for perpendicular currents', () => {
+it('packs signed Bz samples, follows the right-hand rule, and combines electric and magnetic fields', () => {
   const wire = makeItem('wire', point(-100, 0), point(100, 0))
   wire.current = -2
-  const samples = compute(instance, { mode: 'magnetostatic', items: [wire], density: 12 })
+  const rawSamples = compute(instance, { mode: 'electromagnetic', items: [wire], density: 24 })
+  expect(rawSamples[0]).toBe(0)
+  const samples = rawSamples.subarray(1)
   expect(samples.length).toBeGreaterThan(0)
   for (let i = 0; i < samples.length; i += 4) {
     const [tag, , y, field] = samples.subarray(i)
@@ -53,15 +58,26 @@ it('packs signed Bz samples and follows the right-hand rule for perpendicular cu
     expect(field * y).toBeLessThan(0)
   }
   const vertical = makeItem('verticalWire', point(0, 0))
-  const path = compute(instance, { mode: 'magnetostatic', items: [vertical], density: 12 })
+  const rawPath = compute(instance, { mode: 'electromagnetic', items: [vertical], density: 24 })
+  expect(rawPath[0]).toBe(0)
+  const path = rawPath.subarray(1)
   const [count, x1, y1, x2, y2] = path
   expect(x1 * y2 - y1 * x2).toBeGreaterThan(0)
   expect([path[2 * count - 1], path[2 * count]]).toEqual([x1, y1])
+
+  const charge = makeItem('charge', point(-100, 0))
+  const combined = compute(instance, {
+    mode: 'electromagnetic',
+    items: [charge, vertical],
+    density: 24,
+  })
+  expect(combined[0]).toBeGreaterThan(0)
+  expect(1 + combined[0]).toBeLessThan(combined.length)
 })
 
 it('distinguishes a scene over the solver limit from an empty scene', () => {
   const items = Array(257).fill(makeItem('plate', point(0, 0), point(0, 100)))
-  const config = { mode: 'electrostatic' as const, density: 24 }
+  const config = { mode: 'electromagnetic' as const, density: 24 }
   expect(compute(instance, { ...config, items })).toEqual(new Float64Array([Number.NaN]))
   expect(compute(instance, { ...config, items: [] })).toHaveLength(0)
 })

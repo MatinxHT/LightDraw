@@ -15,6 +15,7 @@ import {
 import { displayName, nextName, type T } from '../i18n/catalog'
 import { Button, Glyph } from './Controls'
 import { primary, selectionFor } from '../canvas/geometry'
+import { bodiesFromItems } from '../simulation/gravity'
 import { commit, type Workspace } from '../scene/history'
 import {
   angle,
@@ -49,6 +50,8 @@ type Props = {
   t: T
   close: () => void
   onInput: (dirty: boolean) => void
+  liveItems?: Item[] | null
+  onBeforeGravityEdit?: () => void
 }
 
 interface FieldProps {
@@ -112,9 +115,10 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function Properties({ doc, change, mode, t }: Props) {
+function Properties({ doc, change, mode, t, liveItems, onBeforeGravityEdit }: Props) {
   const { scene, selection } = doc
-  const { item, group, pivot } = primary(scene, selection)
+  const activeScene = mode === 'gravitational' && liveItems ? { ...scene, items: liveItems } : scene
+  const { item, group, pivot } = primary(activeScene, selection)
   const sliderStart = useRef<Workspace | null>(null)
   const [step, setStep] = useState(15)
   const [more, setMore] = useState(false)
@@ -134,12 +138,16 @@ function Properties({ doc, change, mode, t }: Props) {
     lens = k === 'convexLens' || k === 'concaveLens'
   const length = distance(item.a, item.b)
   const rotation = orientation(item)
-  const apply = (scene: Scene) => change(commit(doc, scene))
+  const apply = (nextScene: Scene) => {
+    if (mode === 'gravitational') onBeforeGravityEdit?.()
+    change(commit(doc, nextScene))
+  }
   function update(patch: Partial<Item>, base = doc) {
+    if (mode === 'gravitational') onBeforeGravityEdit?.()
     change(
       commit(base, {
-        ...scene,
-        items: scene.items.map((i) => (i.id === item!.id ? { ...i, ...patch } : i)),
+        ...activeScene,
+        items: activeScene.items.map((i) => (i.id === item!.id ? { ...i, ...patch } : i)),
       }),
     )
   }
@@ -208,7 +216,10 @@ function Properties({ doc, change, mode, t }: Props) {
         )}
         <Button
           label={t('删除选中', 'Delete selection')}
-          onClick={() => change(commit(doc, removeItems(scene, selection), []))}
+          onClick={() => {
+            if (mode === 'gravitational') onBeforeGravityEdit?.()
+            change(commit(doc, removeItems(activeScene, selection), []))
+          }}
         >
           <Trash2 />
         </Button>
@@ -242,7 +253,7 @@ function Properties({ doc, change, mode, t }: Props) {
         <label className="minor">
           {arc ? t('顶点坐标', 'Vertex') : t('中心坐标', 'Center')} <small>mm</small>
         </label>
-        {coords(pivot, (p) => apply(transform(scene, selection, pivot, sub(p, pivot))))}
+        {coords(pivot, (p) => apply(transform(activeScene, selection, pivot, sub(p, pivot))))}
         {line &&
           !multi &&
           num(t('长度', 'Length'), length, 'mm', (n) => update(resized(item, n)), 0.001)}
@@ -258,12 +269,43 @@ function Properties({ doc, change, mode, t }: Props) {
         {hasRadius(k) &&
           !multi &&
           num(
-            k === 'prism' ? t('外接圆半径', 'Circumradius') : t('半径', 'Radius'),
+            k === 'prism'
+              ? t('外接圆半径', 'Circumradius')
+              : k === 'mass'
+                ? t('体积半径', 'Radius')
+                : t('半径', 'Radius'),
             item.radius,
             'mm',
             (radius) => update({ radius }),
-            0.001,
+            k === 'mass' ? 2 : 0.001,
+            k === 'mass' ? 200 : 1e9,
           )}
+        {k === 'mass' && !multi && (
+          <label className="field level">
+            {t('调节大小', 'Size')}
+            <input
+              type="range"
+              style={
+                {
+                  '--value': Math.min(100, Math.max(0, ((item.radius - 4) / 76) * 100)) + '%',
+                } as CSSProperties
+              }
+              aria-label={t('调节大小', 'Size')}
+              min="4"
+              max="80"
+              value={Math.min(80, Math.max(4, item.radius))}
+              onPointerDown={(e) => {
+                sliderStart.current = doc
+                e.currentTarget.setPointerCapture(e.pointerId)
+              }}
+              onLostPointerCapture={() => {
+                sliderStart.current = null
+              }}
+              onChange={(e) => update({ radius: +e.target.value }, sliderStart.current ?? doc)}
+            />
+            <output>{Math.round(item.radius)}</output>
+          </label>
+        )}
         {arc && !multi && (
           <>
             {num(t('曲率半径', 'Radius'), length, 'mm', (n) => update(resized(item, n)), 0.001)}
@@ -456,10 +498,12 @@ function Properties({ doc, change, mode, t }: Props) {
               )}
           </Section>
         )}
-      {!multi && mode !== 'optical' && (
+      {!multi && mode === 'electromagnetic' && (
         <Section
           title={
-            mode === 'electrostatic' ? t('电场参数', 'Electric field') : t('电流参数', 'Current')
+            k === 'charge' || k === 'plate'
+              ? t('电场参数', 'Electric field')
+              : t('电流参数', 'Current')
           }
         >
           {k === 'charge'
@@ -481,6 +525,82 @@ function Properties({ doc, change, mode, t }: Props) {
           </p>
         </Section>
       )}
+      {!multi &&
+        mode === 'gravitational' &&
+        k === 'mass' &&
+        (() => {
+          const speed = Math.hypot(item.vx, item.vy)
+          const dir = speed > 1e-6 ? Math.atan2(item.vy, item.vx) / rad : 0
+          const body = bodiesFromItems(activeScene.items).find((b) => b.id === item.id)
+          const forceMag = body ? Math.hypot(body.fx, body.fy) : 0
+          const accelMag = body ? Math.hypot(body.ax, body.ay) : 0
+          const momMag = item.mass * speed
+          return (
+            <>
+              <Section title={t('质量与初速度', 'Mass & velocity')}>
+                {num(t('质量 m', 'Mass m'), item.mass, 'kg', (mass) => update({ mass }), 0.01, 1e6)}
+                {num(
+                  t('速率 |v|', 'Speed |v|'),
+                  speed,
+                  'mm/s',
+                  (nextSpeed) => {
+                    const angleRad = dir * rad
+                    update({
+                      vx: Math.cos(angleRad) * nextSpeed,
+                      vy: Math.sin(angleRad) * nextSpeed,
+                    })
+                  },
+                  0,
+                  1e5,
+                )}
+                {num(
+                  t('方向角 θ', 'Direction θ'),
+                  dir,
+                  '°',
+                  (nextDeg) => {
+                    const angleRad = nextDeg * rad
+                    const mag = speed > 1e-6 ? speed : 80
+                    update({ vx: Math.cos(angleRad) * mag, vy: Math.sin(angleRad) * mag })
+                  },
+                  -360,
+                  360,
+                )}
+                <div className="coords-fields">
+                  {num('vₓ', item.vx, '', (vx) => update({ vx }), -1e5, 1e5)}
+                  {num('vᵧ', item.vy, '', (vy) => update({ vy }), -1e5, 1e5)}
+                </div>
+                <button
+                  type="button"
+                  className="outline"
+                  disabled={speed === 0}
+                  onClick={() => update({ vx: 0, vy: 0 })}
+                >
+                  {t('初速度置零 (v = 0)', 'Set stationary (v = 0)')}
+                </button>
+                <p className="subtext">
+                  {t(
+                    '也可直接在画布拖动速度矢量箭头，实时调整速度大小与方向。',
+                    'You can also drag the velocity vector tip directly on the canvas.',
+                  )}
+                </p>
+              </Section>
+              <Section title={t('实时受力与动量', 'Force & momentum')}>
+                <div className="field">
+                  {t('合引力 |F|', 'Net force |F|')}
+                  <strong>{forceMag.toFixed(1)}</strong>
+                </div>
+                <div className="field">
+                  {t('加速度 |a| = F/m', 'Accel |a| = F/m')}
+                  <strong>{accelMag.toFixed(2)} mm/s²</strong>
+                </div>
+                <div className="field">
+                  {t('动量 |p| = m·v', 'Momentum |p|')}
+                  <strong>{momMag.toFixed(1)}</strong>
+                </div>
+              </Section>
+            </>
+          )
+        })()}
       {mode === 'optical' && scene.items.some(canHide) && (
         <div className="visibility">
           <label>
@@ -507,9 +627,10 @@ function Properties({ doc, change, mode, t }: Props) {
 }
 
 export function Inspector(props: Props) {
-  const { doc, change, t, close, onInput } = props
+  const { mode, doc, change, t, close, onInput, liveItems } = props
   const [layers, setLayers] = useState(false)
   const { scene, selection } = doc
+  const visibleItems = mode === 'gravitational' && liveItems ? liveItems : scene.items
   return (
     <aside
       className="right"
@@ -541,9 +662,9 @@ export function Inspector(props: Props) {
               onCommit={(name) => change(commit(doc, { ...scene, name, exampleName: undefined }))}
             />
             <h3>
-              {t('场景元件', 'Elements')} · {scene.items.length}
+              {t('场景元件', 'Elements')} · {visibleItems.length}
             </h3>
-            {scene.items.map((i) => (
+            {visibleItems.map((i) => (
               <button
                 key={i.id}
                 aria-pressed={selection.includes(i.id)}

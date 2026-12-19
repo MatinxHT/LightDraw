@@ -12,6 +12,9 @@ function tiltedBeam(x: number, y: number, angle: number, halfWidth: number) {
   const offset = polar(angle + 90, halfWidth)
   return makeItem('beam', add(center, offset), sub(center, offset))
 }
+function massBody(x: number, y: number, radius: number, mass: number, vx = 0, vy = 0) {
+  return { ...makeItem('mass', point(x, y)), radius, mass, vx, vy }
+}
 export const examples: Record<Mode, Example[]> = {
   optical: [
     [
@@ -78,7 +81,17 @@ export const examples: Record<Mode, Example[]> = {
       ],
     ],
   ],
-  electrostatic: [
+  electromagnetic: [
+    [
+      '电磁复合场',
+      'Electric & magnetic',
+      () => [
+        makeItem('charge', point(-150, 0)),
+        { ...makeItem('charge', point(150, 0)), charge: -1 },
+        makeItem('verticalWire', point(0, 130)),
+        { ...makeItem('verticalWire', point(0, -130)), current: -1 },
+      ],
+    ],
     [
       '电偶极子',
       'Electric dipole',
@@ -95,8 +108,6 @@ export const examples: Record<Mode, Example[]> = {
         { ...vertical('plate', 115, 195), potential: -100 },
       ],
     ],
-  ],
-  magnetostatic: [
     [
       '反向平行电流',
       'Opposing currents',
@@ -107,6 +118,41 @@ export const examples: Record<Mode, Example[]> = {
     ],
     ['圆形电流', 'Current loop', () => [makeItem('verticalLoop', point(0, 0), point(150, 0))]],
     ['平面线圈', 'Planar loop', () => [makeItem('loop', point(0, 0), point(155, 0))]],
+  ],
+  gravitational: [
+    [
+      '双星引力轨道',
+      'Binary orbit',
+      () => [massBody(-130, 0, 22, 650, 0, 70.71), massBody(130, 0, 22, 650, 0, -70.71)],
+    ],
+    [
+      '行星椭圆轨道',
+      'Planetary orbit',
+      () => [
+        massBody(0, 0, 30, 1400, 0, -1.56),
+        massBody(185, 0, 13, 18, 0, 174),
+        massBody(-265, 0, 10, 8, 0, -118),
+      ],
+    ],
+    [
+      '三星混沌',
+      'Three-body chaos',
+      () => [
+        massBody(-189, 47, 20, 520, 47.2, 43.8),
+        massBody(189, -47, 19, 480, 47.2, 43.8),
+        massBody(17.2, -4.3, 17, 440, -107.2727, -99.5455),
+      ],
+    ],
+    [
+      '弹性正碰·动量守恒',
+      'Head-on elastic collision',
+      () => [massBody(-190, 0, 24, 20, 135, 0), massBody(50, 0, 24, 20, 0, 0)],
+    ],
+    [
+      '不等质量斜碰',
+      'Oblique collision',
+      () => [massBody(-200, -18, 28, 60, 130, 0), massBody(40, 10, 18, 15, -20, 0)],
+    ],
   ],
 }
 

@@ -28,7 +28,7 @@ header {
   color: var(--muted);
 }
 nav {
-  gap: 22px;
+  gap: 14px;
   align-self: stretch;
   position: absolute;
   left: 50%;
@@ -172,4 +172,31 @@ input::-webkit-outer-spin-button {
   text-align: center;
   font-size: 13px;
   color: var(--text);
+}
+.sim-controls {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.sim-controls .sim-play {
+  background: var(--blue);
+  color: #fff;
+  padding: 0 11px;
+  gap: 6px;
+}
+.sim-controls .sim-play:not(:disabled):hover {
+  background: #4b8dfa;
+  color: #fff;
+}
+.sim-controls .sim-active {
+  background: var(--tint);
+  color: var(--accent);
+  padding: 0 11px;
+  gap: 6px;
+}
+.sim-controls .collision-mode {
+  height: 32px;
+  font-size: 12.5px;
+  padding: 0 8px;
+  margin-left: 4px;
 }

@@ -6,8 +6,7 @@ import { preview } from 'vite'
 
 const scenes = [
   ['optics', '几何光学', 'Optics'],
-  ['electric', '静电场', 'Electrostatics'],
-  ['magnetic', '静磁场', 'Magnetostatics'],
+  ['electromagnetic', '静电磁场', 'Electromagnetics'],
 ]
 
 await mkdir('assets/web', { recursive: true })

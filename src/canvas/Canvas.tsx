@@ -10,14 +10,21 @@ import {
   type Ref,
 } from 'react'
 import {
+  AlertTriangle,
+  ArrowUpRight,
+  Compass,
   Grid2X2,
   Maximize,
   Minus,
+  Play,
   Plus,
+  RotateCcw,
   Tags,
+  Trash2,
   Scan,
   PanelLeftOpen,
   PanelRightOpen,
+  X,
 } from 'lucide-react'
 import { displayName, names, nextName, type T } from '../i18n/catalog'
 import { Button } from '../components/Controls'
@@ -32,19 +39,58 @@ import {
   isArc,
   hasRadius,
   isDisk,
+  isMass,
   isPoint,
   kindOf,
+  makeItem,
   point,
+  rad,
   sub,
   toolItem,
   transform,
+  type Item,
   type Tool,
   type Mode,
   type Point,
   type Scene,
 } from '../scene/model'
-import { draw, drawSimulation, drawElements, gridInterval, type Display } from './render'
+import {
+  draw,
+  drawSimulation,
+  drawElements,
+  gridInterval,
+  type Display,
+  type GravityVisual,
+} from './render'
 import { useSimulation } from '../simulation/useSimulation'
+import {
+  advanceSimulation,
+  applyBodiesToItems,
+  bodiesFromItems,
+  computeTelemetry,
+  createSimulationState,
+  GRAVITY_WARN_FACTOR,
+  gravityCullBounds,
+  predictTrajectories,
+  removeBodiesById,
+  velocityFromTip,
+  velocityHandlePoint,
+  velocityTip,
+  type GravitySimulationState,
+} from '../simulation/gravity'
+
+export type GravityCanvasProps = {
+  playing: boolean
+  restitution: number
+  resetToken: number
+  stepToken: number
+  defaults: { mass: number; radius: number }
+  onPause: () => void
+  onResume: () => void
+  onReset: () => void
+  onSyncLive: (items: Item[] | null, elapsed: number) => void
+  onNotify?: (message: string) => void
+}
 
 type Props = {
   mode: Mode
@@ -58,15 +104,17 @@ type Props = {
   showRight: boolean
   openPanel: (left: boolean) => void
   cancel: number
+  gravity?: GravityCanvasProps
 }
 type Drag = {
-  action: 'pan' | 'move' | 'rotate' | 'box'
+  action: 'pan' | 'move' | 'rotate' | 'box' | 'velocity' | 'placeVelocity'
   start: Point
   pixel: Point
   ids: string[]
   pivot: Point
   center: Point
   pointer: number
+  dragged?: boolean
 }
 
 function toolHint(tool: Tool, started: boolean, t: T) {
@@ -74,6 +122,17 @@ function toolHint(tool: Tool, started: boolean, t: T) {
   if (tool === 'delete') return t('点击要删除的元件', 'Click an element to erase')
   if (tool === 'pan') return t('拖动画布以平移', 'Drag to pan')
   const kind = kindOf(tool)
+  if (isMass(kind)) {
+    return started
+      ? t(
+          '拖动或移动鼠标设定初速度方向与大小，点击或松开确认新增（中心为静止 v=0）',
+          'Drag or move to set initial velocity, click or release to confirm (center = v=0)',
+        )
+      : t(
+          '点击画布放置质点位置，再设定初始速度方向与大小',
+          'Click to place the mass position, then set initial velocity',
+        )
+  }
   if (isPoint(kind)) return t('点击画布放置', 'Click to place')
   if (!started) {
     if (hasRadius(kind)) return t('点击确定中心', 'Set the center')
@@ -99,10 +158,16 @@ export function Canvas({
   showRight,
   openPanel,
   cancel,
+  gravity,
 }: Props) {
   const { view, scene, tool, selection, density } = doc
   const canvas = useRef<HTMLCanvasElement>(null)
   const base = useRef<HTMLCanvasElement>(null)
+  const simRef = useRef<GravitySimulationState | null>(null)
+  const [simTick, setSimTick] = useState(0)
+  const [boundaryWarning, setBoundaryWarning] = useState<string[]>([])
+  const [showField, setShowField] = useState(true)
+  const [showVectors, setShowVectors] = useState(true)
   const [size, setSize] = useState({ width: 900, height: 610 })
   const [cursor, setCursor] = useState<Point>()
   const [start, setStart] = useState<Point>()
@@ -111,9 +176,100 @@ export function Canvas({
   const [ratio, setRatio] = useState(1)
   const proj = projection(size, view, mode)
   const placing = tool !== 'select' && tool !== 'pan' && tool !== 'delete'
-  const active = draft ?? scene
+  const isGravity = mode === 'gravitational'
+  const playing = isGravity && !!gravity?.playing
+  const restitution = gravity?.restitution ?? 1
+  const massDefaults = gravity?.defaults ?? { mass: 20, radius: 18 }
+
+  const liveScene: Scene =
+    isGravity && simRef.current
+      ? { ...scene, items: applyBodiesToItems(scene.items, simRef.current.bodies) }
+      : scene
+  const active = draft ?? liveScene
   const { result, pending } = useSimulation(mode, active.items, density)
-  const frame = { mode, t, scene: active, view: proj, selection, data: result?.data, ...display }
+
+  const massPreview: Item | undefined =
+    isGravity && tool === 'mass' && start
+      ? (() => {
+          const target = cursor ?? start
+          const snappedZero = distance(target, start) * proj.unit < 8
+          const vel = snappedZero ? point(0, 0) : velocityFromTip(start, target)
+          return {
+            ...makeItem('mass', start, start),
+            id: '__preview__',
+            radius: massDefaults.radius,
+            mass: massDefaults.mass,
+            vx: vel.x,
+            vy: vel.y,
+          }
+        })()
+      : undefined
+
+  const velocityDragItem =
+    isGravity && drag?.action === 'velocity'
+      ? active.items.find((i) => i.id === drag.ids[0])
+      : undefined
+  const badgeSource = massPreview ?? velocityDragItem
+  const velocityBadge = badgeSource
+    ? (() => {
+        const speed = Math.hypot(badgeSource.vx, badgeSource.vy)
+        const angleDeg = speed > 1e-6 ? Math.atan2(badgeSource.vy, badgeSource.vx) / rad : 0
+        const tip = speed > 1e-6 ? velocityTip(badgeSource) : badgeSource.a
+        return { tip, speed, angleDeg }
+      })()
+    : undefined
+
+  const committedBodies = isGravity
+    ? simRef.current && !draft
+      ? simRef.current.bodies
+      : bodiesFromItems(active.items)
+    : []
+  const gravityBodies = isGravity
+    ? massPreview
+      ? bodiesFromItems([...active.items, massPreview])
+      : committedBodies
+    : []
+
+  const cullBounds = isGravity
+    ? gravityCullBounds(view.center, size.width, size.height, proj.unit)
+    : undefined
+
+  const gravityVisual: GravityVisual | undefined = isGravity
+    ? {
+        bodies: gravityBodies,
+        trails: simRef.current && !draft && !massPreview ? simRef.current.trails : undefined,
+        predictions: !playing
+          ? predictTrajectories(
+              massPreview ? [...active.items, massPreview] : active.items,
+              restitution,
+              cullBounds,
+            )
+          : undefined,
+        showField,
+        showVectors,
+        playing,
+        velocityBadge,
+      }
+    : undefined
+
+  const telemetry = isGravity
+    ? computeTelemetry(
+        committedBodies,
+        simRef.current ? simRef.current.time : 0,
+        simRef.current ? simRef.current.collisions : 0,
+      )
+    : undefined
+
+  const frame = {
+    mode,
+    t,
+    scene: active,
+    view: proj,
+    selection,
+    data: result?.data,
+    gravity: gravityVisual,
+    ...display,
+  }
   const hint = toolHint(tool, !!start, t)
 
   useLayoutEffect(() => {
@@ -133,6 +289,190 @@ export function Canvas({
     setDraft(undefined)
     setDrag(undefined)
   }, [scene, tool, cancel])
+
+  useEffect(() => {
+    if (!isGravity) return
+    simRef.current = null
+    setBoundaryWarning([])
+    setSimTick((n) => n + 1)
+    gravity?.onSyncLive(null, 0)
+  }, [scene, gravity?.resetToken])
+
+  function handleRemovedBodies(
+    removedIds: string[],
+    sourceItems: Item[],
+    currentSelection: string[],
+  ) {
+    if (!removedIds.length) return
+    const removedSet = new Set(removedIds)
+    if (currentSelection.some((id) => removedSet.has(id))) {
+      change({ selection: currentSelection.filter((id) => !removedSet.has(id)) })
+    }
+    const labels = removedIds
+      .map((id) => {
+        const found = sourceItems.find((i) => i.id === id)
+        return found ? displayName(found, t) : t('质点', 'body')
+      })
+      .join('、')
+    gravity?.onNotify?.(
+      t(
+        `质点「${labels}」已超出画布 500% 范围并消失`,
+        `Removed beyond 500% canvas bounds: ${labels}`,
+      ),
+    )
+  }
+
+  useEffect(() => {
+    if (!isGravity || !gravity?.stepToken) return
+    if (!simRef.current) simRef.current = createSimulationState(scene.items)
+    const cull = gravityCullBounds(view.center, size.width, size.height, proj.unit)
+    const warn = gravityCullBounds(
+      view.center,
+      size.width,
+      size.height,
+      proj.unit,
+      GRAVITY_WARN_FACTOR,
+    )
+    const { removed, warned } = advanceSimulation(
+      simRef.current,
+      0.04 * (density / 100),
+      restitution,
+      cull,
+      warn,
+    )
+    handleRemovedBodies(removed, scene.items, selection)
+    if (warned.length > 0) setBoundaryWarning(warned)
+    setSimTick((n) => n + 1)
+    gravity.onSyncLive(applyBodiesToItems(scene.items, simRef.current.bodies), simRef.current.time)
+  }, [gravity?.stepToken])
+
+  const liveRenderRef = useRef({
+    scene,
+    view,
+    size,
+    ratio,
+    selection,
+    display,
+    t,
+    density,
+    restitution,
+    showField,
+    showVectors,
+    onSyncLive: gravity?.onSyncLive,
+    onPause: gravity?.onPause,
+    handleRemovedBodies,
+  })
+  liveRenderRef.current = {
+    scene,
+    view,
+    size,
+    ratio,
+    selection,
+    display,
+    t,
+    density,
+    restitution,
+    showField,
+    showVectors,
+    onSyncLive: gravity?.onSyncLive,
+    onPause: gravity?.onPause,
+    handleRemovedBodies,
+  }
+
+  useEffect(() => {
+    if (!playing) {
+      if (isGravity && simRef.current) {
+        gravity?.onSyncLive(
+          applyBodiesToItems(scene.items, simRef.current.bodies),
+          simRef.current.time,
+        )
+        setSimTick((n) => n + 1)
+      }
+      return
+    }
+    setBoundaryWarning([])
+    if (!simRef.current) simRef.current = createSimulationState(liveRenderRef.current.scene.items)
+    let raf = 0
+    let lastTime = performance.now()
+    let lastSync = lastTime
+
+    function tick(now: number) {
+      const cfg = liveRenderRef.current
+      const rawDt = Math.min(0.04, Math.max(0.001, (now - lastTime) / 1000))
+      lastTime = now
+      const sim = simRef.current
+      if (!sim) return
+      const nextProj = projection(cfg.size, cfg.view, 'gravitational')
+      const cull = gravityCullBounds(
+        cfg.view.center,
+        cfg.size.width,
+        cfg.size.height,
+        nextProj.unit,
+      )
+      const warn = gravityCullBounds(
+        cfg.view.center,
+        cfg.size.width,
+        cfg.size.height,
+        nextProj.unit,
+        GRAVITY_WARN_FACTOR,
+      )
+      const { removed, warned } = advanceSimulation(
+        sim,
+        rawDt * (cfg.density / 100),
+        cfg.restitution,
+        cull,
+        warn,
+      )
+
+      const nextScene: Scene = {
+        ...cfg.scene,
+        items: applyBodiesToItems(cfg.scene.items, sim.bodies),
+      }
+      const nextSelection = removed.length
+        ? cfg.selection.filter((id) => !removed.includes(id))
+        : cfg.selection
+      const nextFrame = {
+        mode: 'gravitational' as const,
+        t: cfg.t,
+        scene: nextScene,
+        view: nextProj,
+        selection: nextSelection,
+        ...cfg.display,
+        gravity: {
+          bodies: sim.bodies,
+          trails: sim.trails,
+          showField: cfg.showField,
+          showVectors: cfg.showVectors,
+          playing: warned.length === 0,
+        },
+      }
+      drawSimulation(context(base.current!), nextFrame)
+      drawElements(context(canvas.current!), nextFrame)
+
+      if (removed.length > 0) {
+        cfg.handleRemovedBodies(removed, cfg.scene.items, cfg.selection)
+        lastSync = now
+        setSimTick((n) => n + 1)
+        cfg.onSyncLive?.(nextScene.items, sim.time)
+      }
+      if (warned.length > 0) {
+        setBoundaryWarning(warned)
+        setSimTick((n) => n + 1)
+        cfg.onSyncLive?.(nextScene.items, sim.time)
+        cfg.onPause?.()
+        return
+      }
+      if (removed.length === 0 && now - lastSync >= 90) {
+        lastSync = now
+        setSimTick((n) => n + 1)
+        cfg.onSyncLive?.(nextScene.items, sim.time)
+      }
+      raf = requestAnimationFrame(tick)
+    }
+
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [playing])
 
   useEffect(() => {
     const el = canvas.current!
@@ -163,18 +503,37 @@ export function Canvas({
   // progress. Keep the simulation layer intact until its replacement arrives.
   useLayoutEffect(() => {
     drawSimulation(context(base.current!), frame)
-  }, [result, ratio, size, view, display.dark, display.grid])
+  }, [
+    result,
+    ratio,
+    size,
+    view,
+    display.dark,
+    display.grid,
+    isGravity ? active : null,
+    isGravity ? showField : null,
+    isGravity ? playing : null,
+    isGravity ? restitution : null,
+    isGravity ? simTick : null,
+    isGravity && start ? cursor : null,
+  ])
 
   useLayoutEffect(() => {
     const preview =
-      placing && start && cursor && distance(start, cursor) > 0
-        ? toolItem(tool, start, cursor)
-        : undefined
+      isGravity && tool === 'mass'
+        ? massPreview
+        : placing && start && cursor && distance(start, cursor) > 0
+          ? toolItem(tool, start, cursor)
+          : undefined
     drawElements(context(canvas.current!), {
       ...frame,
       preview: {
         item: preview,
         start,
+        ghost:
+          isGravity && tool === 'mass' && !start && cursor
+            ? { pos: cursor, radius: massDefaults.radius, mass: massDefaults.mass }
+            : undefined,
         box: drag?.action === 'box' && cursor ? [drag.start, cursor] : undefined,
       },
     })
@@ -188,7 +547,11 @@ export function Canvas({
     t,
     start,
     tool,
-    start || drag?.action === 'box' ? cursor : null,
+    showVectors,
+    playing,
+    simTick,
+    massDefaults,
+    start || drag?.action === 'box' || (isGravity && tool === 'mass') ? cursor : null,
   ])
 
   useImperativeHandle(canvasRef, () => ({
@@ -216,6 +579,32 @@ export function Canvas({
     const r = e.currentTarget.getBoundingClientRect()
     return point(e.clientX - r.left, e.clientY - r.top)
   }
+  function commitMass(center: Point, tip: Point) {
+    const snappedZero = distance(tip, center) * proj.unit < 8
+    const vel = snappedZero ? point(0, 0) : velocityFromTip(center, tip)
+    const item: Item = {
+      ...makeItem('mass', center, center),
+      radius: massDefaults.radius,
+      mass: massDefaults.mass,
+      vx: vel.x,
+      vy: vel.y,
+    }
+    const baseScene = liveScene
+    item.name = nextName(
+      t(...names.mass),
+      baseScene.items.map((i) => ({ name: displayName(i, t) })),
+    )
+    if (playing) gravity?.onPause()
+    simRef.current = null
+    gravity?.onSyncLive(null, 0)
+    setStart(undefined)
+    setDrag(undefined)
+    change({
+      ...commit(doc, { ...baseScene, items: [...baseScene.items, item] }, [item.id]),
+      tool: 'select',
+    })
+  }
+
   function down(e: PointerEvent<HTMLCanvasElement>) {
     if (!e.isPrimary || drag) return
     const el = e.currentTarget
@@ -227,11 +616,26 @@ export function Canvas({
       el.setPointerCapture(e.pointerId)
       setDrag({ action, start: p, pixel, ids, pivot, center: view.center, pointer: e.pointerId })
     }
+    if (e.button === 2 && start) {
+      setStart(undefined)
+      setDrag(undefined)
+      return
+    }
     if (e.button !== 0 || tool === 'pan') {
       begin('pan')
       return
     }
     if (placing) {
+      if (isGravity && tool === 'mass') {
+        if (playing) gravity?.onPause()
+        if (!start) {
+          setStart(p)
+          begin('placeVelocity', [], p)
+          return
+        }
+        commitMass(start, p)
+        return
+      }
       const item = toolItem(tool, start ?? p, p)
       if (!isPoint(item.kind)) {
         if (!start) {
@@ -250,7 +654,19 @@ export function Canvas({
       })
       return
     }
-    const { item, pivot } = primary(scene, selection)
+    const { item, pivot } = primary(liveScene, selection)
+    if (
+      isGravity &&
+      tool === 'select' &&
+      selection.length === 1 &&
+      item &&
+      isMass(item.kind) &&
+      !playing &&
+      distance(velocityHandlePoint(item, proj.unit), p) * proj.unit < 14
+    ) {
+      begin('velocity', [item.id], item.a)
+      return
+    }
     if (
       tool === 'select' &&
       item &&
@@ -260,9 +676,14 @@ export function Canvas({
       begin('rotate', selection, pivot)
       return
     }
-    const target = hit(scene, p, proj.unit)
+    const target = hit(liveScene, p, proj.unit)
     if (tool === 'delete') {
-      if (target) change({ ...commit(doc, removeItems(scene, [target.id]), []), tool: 'select' })
+      if (target) {
+        if (playing) gravity?.onPause()
+        simRef.current = null
+        gravity?.onSyncLive(null, 0)
+        change({ ...commit(doc, removeItems(liveScene, [target.id]), []), tool: 'select' })
+      }
       return
     }
     if (!target) {
@@ -273,7 +694,7 @@ export function Canvas({
       }
       return
     }
-    const ids = selectionFor(scene, target.id)
+    const ids = selectionFor(liveScene, target.id)
     const included = selection.includes(target.id)
     if (e.shiftKey) {
       change({
@@ -283,6 +704,7 @@ export function Canvas({
     }
     const selected = included ? [target.id, ...selection.filter((s) => s !== target.id)] : ids
     change({ selection: selected })
+    if (isGravity && playing) gravity?.onPause()
     begin('move', selected)
   }
   function move(e: PointerEvent<HTMLCanvasElement>) {
@@ -291,6 +713,12 @@ export function Canvas({
       p = proj.world(pixel)
     setCursor(p)
     if (!drag || drag.pointer !== e.pointerId) return
+    if (drag.action === 'placeVelocity') {
+      if (!drag.dragged && distance(pixel, drag.pixel) >= 8) {
+        setDrag({ ...drag, dragged: true })
+      }
+      return
+    }
     if (drag.action === 'pan') {
       const shift = sub(pixel, drag.pixel)
       change({
@@ -299,24 +727,49 @@ export function Canvas({
           center: sub(drag.center, point(shift.x / proj.unit, (shift.y * proj.sign) / proj.unit)),
         },
       })
-    } else if (drag.action === 'move' || drag.action === 'rotate') {
+    } else if (drag.action === 'move' || drag.action === 'rotate' || drag.action === 'velocity') {
       setDraft(moved(drag, p))
     }
   }
   function moved(d: Drag, p: Point) {
-    if (distance(d.start, p) * proj.unit < 1) return scene
-    if (d.action === 'move') return transform(scene, d.ids, d.pivot, sub(p, d.start))
+    if (d.action === 'velocity') {
+      const snappedZero = distance(p, d.pivot) * proj.unit < 8
+      const vel = snappedZero ? point(0, 0) : velocityFromTip(d.pivot, p)
+      return {
+        ...liveScene,
+        items: liveScene.items.map((i) => (i.id === d.ids[0] ? { ...i, vx: vel.x, vy: vel.y } : i)),
+      }
+    }
+    if (distance(d.start, p) * proj.unit < 1) return liveScene
+    if (d.action === 'move') return transform(liveScene, d.ids, d.pivot, sub(p, d.start))
     const degrees = angle(d.pivot, p) - angle(d.pivot, d.start)
-    return transform(scene, d.ids, d.pivot, point(0, 0), degrees)
+    return transform(liveScene, d.ids, d.pivot, point(0, 0), degrees)
   }
   function up(e: PointerEvent<HTMLCanvasElement>) {
     if (!drag || drag.pointer !== e.pointerId) return
     const p = proj.world(local(e))
-    if (drag.action === 'move' || drag.action === 'rotate') change(commit(doc, moved(drag, p)))
+    if (drag.action === 'placeVelocity') {
+      if (drag.dragged && start) {
+        commitMass(start, p)
+      } else {
+        setDrag(undefined)
+      }
+      return
+    }
+    if (drag.action === 'move' || drag.action === 'rotate' || drag.action === 'velocity') {
+      const next = moved(drag, p)
+      if (next !== liveScene) {
+        if (isGravity) {
+          simRef.current = null
+          gravity?.onSyncLive(null, 0)
+        }
+        change(commit(doc, next))
+      }
+    }
     if (drag.action === 'box') {
       const a = drag.start
       const ids = new Set(drag.ids)
-      for (const i of scene.items) {
+      for (const i of liveScene.items) {
         const b = bounds(i)
         if (
           b.left >= Math.min(p.x, a.x) &&
@@ -324,7 +777,7 @@ export function Canvas({
           b.top >= Math.min(p.y, a.y) &&
           b.bottom <= Math.max(p.y, a.y)
         ) {
-          for (const id of selectionFor(scene, i.id)) ids.add(id)
+          for (const id of selectionFor(liveScene, i.id)) ids.add(id)
         }
       }
       change({ selection: [...ids] })
@@ -367,6 +820,24 @@ export function Canvas({
         )}
       </div>
       <div className="top-right hud">
+        {isGravity && (
+          <>
+            <Button
+              label={t('引力场矢量', 'Gravity field')}
+              aria-pressed={showField}
+              onClick={() => setShowField((v) => !v)}
+            >
+              <Compass />
+            </Button>
+            <Button
+              label={t('速度与受力矢量', 'Velocity & force vectors')}
+              aria-pressed={showVectors}
+              onClick={() => setShowVectors((v) => !v)}
+            >
+              <ArrowUpRight />
+            </Button>
+          </>
+        )}
         <Button
           label={t('网格', 'Grid')}
           aria-pressed={display.grid}
@@ -392,6 +863,114 @@ export function Canvas({
           {hint} <kbd>Esc</kbd>
         </div>
       )}
+      {isGravity &&
+        boundaryWarning.length > 0 &&
+        (() => {
+          const namesList = boundaryWarning
+            .map((id) => {
+              const found = scene.items.find((i) => i.id === id)
+              return found ? displayName(found, t) : t('质点', 'body')
+            })
+            .join('、')
+          return (
+            <div className="boundary-alert" role="alertdialog" aria-live="assertive">
+              <div className="boundary-alert-head">
+                <AlertTriangle />
+                <strong>
+                  {boundaryWarning.length === 1
+                    ? t(
+                        `质点「${namesList}」已超出当前画布 250% 范围`,
+                        `Body "${namesList}" exceeded 250% of the canvas`,
+                      )
+                    : t(
+                        `${boundaryWarning.length} 个质点已超出当前画布 250% 范围`,
+                        `${boundaryWarning.length} bodies exceeded 250% of the canvas`,
+                      )}
+                </strong>
+                <Button
+                  label={t('保持暂停并关闭提示', 'Dismiss and stay paused')}
+                  onClick={() => setBoundaryWarning([])}
+                >
+                  <X />
+                </Button>
+              </div>
+              <p>
+                {t(
+                  '模拟已自动暂停。继续运行后，质点超出画布 500% 范围时将被自动删除，请选择下一步操作：',
+                  'Simulation paused. Bodies beyond 500% will be deleted automatically. Choose your next action:',
+                )}
+              </p>
+              <div className="boundary-alert-actions">
+                <button
+                  type="button"
+                  className="outline"
+                  onClick={() => {
+                    change({ view: fit(liveScene, size) })
+                    if (simRef.current) {
+                      for (const id of boundaryWarning) simRef.current.warnedIds.delete(id)
+                    }
+                    setBoundaryWarning([])
+                  }}
+                >
+                  <Maximize />
+                  {t('适合视野查看', 'Fit view')}
+                </button>
+                <button
+                  type="button"
+                  className="outline danger"
+                  onClick={() => {
+                    const sim = simRef.current
+                    if (sim) {
+                      const removed = removeBodiesById(sim, boundaryWarning)
+                      const removedSet = new Set(removed)
+                      if (selection.some((id) => removedSet.has(id))) {
+                        change({ selection: selection.filter((id) => !removedSet.has(id)) })
+                      }
+                      gravity?.onSyncLive(applyBodiesToItems(scene.items, sim.bodies), sim.time)
+                      setSimTick((n) => n + 1)
+                      if (removed.length > 0) {
+                        gravity?.onNotify?.(
+                          removed.length === 1
+                            ? t(`已删除质点：${namesList}`, `Deleted body: ${namesList}`)
+                            : t(
+                                `已删除 ${removed.length} 个越界质点`,
+                                `Deleted ${removed.length} bodies`,
+                              ),
+                        )
+                      }
+                    }
+                    setBoundaryWarning([])
+                  }}
+                >
+                  <Trash2 />
+                  {t('删除越界质点', 'Delete body')}
+                </button>
+                <button
+                  type="button"
+                  className="outline"
+                  onClick={() => {
+                    setBoundaryWarning([])
+                    gravity?.onReset()
+                  }}
+                >
+                  <RotateCcw />
+                  {t('重置 (t=0)', 'Reset')}
+                </button>
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => {
+                    setBoundaryWarning([])
+                    gravity?.onResume()
+                  }}
+                >
+                  <Play />
+                  {t('继续模拟', 'Continue')}
+                </button>
+              </div>
+            </div>
+          )
+        })()}
       {result?.error && (
         <div className="error" role="alert">
           {result.error === 'large'
@@ -436,29 +1015,52 @@ export function Canvas({
         <span className="divider" />
         <Button
           label={t('适合窗口', 'Fit view')}
-          onClick={() => change({ view: fit(scene, size) })}
+          onClick={() => change({ view: fit(active, size) })}
         >
           <Maximize />
         </Button>
       </div>
       <footer>
         <span>
-          <i className={ready && !result?.capped ? 'ready' : ''} />
-          {result?.error
-            ? t('模拟中断', 'Stopped')
-            : pending
-              ? t('计算中', 'Calculating')
-              : result?.capped
-                ? t('已达光路上限，请降低密度', 'Ray limit reached. Reduce density.')
-                : t('模拟就绪', 'Ready')}
+          <i
+            className={
+              isGravity ? (playing ? 'running' : 'ready') : ready && !result?.capped ? 'ready' : ''
+            }
+          />
+          {isGravity
+            ? playing
+              ? t('模拟运行中', 'Running')
+              : telemetry && telemetry.time > 0
+                ? t('已暂停', 'Paused')
+                : t('模拟就绪', 'Ready')
+            : result?.error
+              ? t('模拟中断', 'Stopped')
+              : pending
+                ? t('计算中', 'Calculating')
+                : result?.capped
+                  ? t('已达光路上限，请降低密度', 'Ray limit reached. Reduce density.')
+                  : t('模拟就绪', 'Ready')}
         </span>
         <span>
-          {scene.items.length} {t('个元件', 'elements')}
+          {active.items.length} {isGravity ? t('个质点', 'bodies') : t('个元件', 'elements')}
         </span>
         {mode === 'optical' && result && (
           <span>
             {result.data.length / 6} {t('条光线段', 'segments')}
           </span>
+        )}
+        {isGravity && telemetry && (
+          <>
+            <span className="telemetry">t = {telemetry.time.toFixed(2)} s</span>
+            <span
+              className="telemetry"
+              title={`Px = ${telemetry.px.toFixed(1)}, Py = ${telemetry.py.toFixed(1)}, Ek = ${telemetry.kineticEnergy.toFixed(0)}, Ep = ${telemetry.potentialEnergy.toFixed(0)}, E = ${telemetry.totalEnergy.toFixed(0)}`}
+            >
+              {t('总动量', '|P|')} {telemetry.momentum.toFixed(1)}
+              {' · '}
+              {t('碰撞', 'Hits')} {telemetry.collisions}
+            </span>
+          </>
         )}
         <span className="coords">
           X {cursor ? cursor.x.toFixed(1) : '—'}　Y {cursor ? cursor.y.toFixed(1) : '—'} mm

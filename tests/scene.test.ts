@@ -179,11 +179,11 @@ describe('Legacy LightDraw optical files', () => {
 })
 
 describe('Electromagnetic scene files', () => {
-  it('requires the primary array and checks field geometry and units', () => {
+  it('requires legacy primary arrays and checks field geometry and units', () => {
     const magnetic = (scene: object) =>
       parseScene(
         JSON.stringify({ dataVersion: 1, sceneType: 'magnetostatic', scene }),
-        'magnetostatic',
+        'electromagnetic',
       )
     expect(() => magnetic({})).toThrow(/conductors/)
     expect(() => magnetic({ conductors: [], planarLoops: [{ center: a, radius: 0 }] })).toThrow(
@@ -196,8 +196,8 @@ describe('Electromagnetic scene files', () => {
     expect(loop).toMatchObject({ kind: 'verticalLoop', radius: 80, current: 1, angle: 0 })
   })
 
-  it('preserves signed charges and prescribed plate potentials in the original schema', () => {
-    const file = {
+  it('imports legacy electrostatic and magnetostatic files and round trips combined scenes', () => {
+    const electricFile = {
       dataVersion: 1,
       sceneType: 'electrostatic',
       scene: {
@@ -206,14 +206,11 @@ describe('Electromagnetic scene files', () => {
         plates: [{ name: '极板', ...line, potentialVolts: 120 }],
       },
     }
-    const scene = parseScene(JSON.stringify(file), 'electrostatic')
-    expect(scene.items[0]).toMatchObject({ kind: 'charge', a, charge: -2.5 })
-    expect(scene.items[1]).toMatchObject({ kind: 'plate', a, b, potential: 120 })
-    expect(JSON.parse(serializeScene(scene, 'electrostatic'))).toEqual(file)
-  })
+    const electricScene = parseScene(JSON.stringify(electricFile), 'electromagnetic')
+    expect(electricScene.items[0]).toMatchObject({ kind: 'charge', a, charge: -2.5 })
+    expect(electricScene.items[1]).toMatchObject({ kind: 'plate', a, b, potential: 120 })
 
-  it('preserves current direction and angle for all four magnetic sources', () => {
-    const file = {
+    const magneticFile = {
       dataVersion: 1,
       sceneType: 'magnetostatic',
       scene: {
@@ -226,15 +223,38 @@ describe('Electromagnetic scene files', () => {
         ],
       },
     }
-    const scene = parseScene(JSON.stringify(file), 'magnetostatic')
-    expect(scene.items.map((item) => item.kind)).toEqual([
+    const magneticScene = parseScene(JSON.stringify(magneticFile), 'electromagnetic')
+    expect(magneticScene.items.map((item) => item.kind)).toEqual([
       'wire',
       'verticalWire',
       'loop',
       'verticalLoop',
     ])
-    expect(scene.items[3]).toMatchObject({ angle: -22, radius: 30, current: -1, a: b })
-    expect(JSON.parse(serializeScene(scene, 'magnetostatic'))).toEqual(file)
+    expect(magneticScene.items[3]).toMatchObject({ angle: -22, radius: 30, current: -1, a: b })
+
+    const combinedFile = {
+      dataVersion: 1,
+      sceneType: 'electromagnetic',
+      scene: {
+        name: '电磁场',
+        charges: electricFile.scene.charges,
+        plates: electricFile.scene.plates,
+        conductors: magneticFile.scene.conductors,
+        verticalConductors: magneticFile.scene.verticalConductors,
+        planarLoops: magneticFile.scene.planarLoops,
+        verticalLoops: magneticFile.scene.verticalLoops,
+      },
+    }
+    const combined = parseScene(JSON.stringify(combinedFile), 'electromagnetic')
+    expect(combined.items.map((item) => item.kind)).toEqual([
+      'charge',
+      'plate',
+      'wire',
+      'verticalWire',
+      'loop',
+      'verticalLoop',
+    ])
+    expect(JSON.parse(serializeScene(combined, 'electromagnetic'))).toEqual(combinedFile)
   })
 })
 
@@ -245,9 +265,14 @@ describe('Scene validation', () => {
       sceneType: 'electrostatic',
       scene: { charges: [] },
     })
+    const em = JSON.stringify({
+      dataVersion: 1,
+      sceneType: 'electromagnetic',
+      scene: {},
+    })
     expect(() => parseScene(electric, 'optical')).toThrow(/matching/)
-    expect(() => parseScene(electric, 'magnetostatic')).toThrow(/matching/)
-    expect(() => parseScene(optical({}, 1), 'electrostatic')).toThrow(/matching/)
+    expect(() => parseScene(em, 'optical')).toThrow(/matching/)
+    expect(() => parseScene(optical({}, 1), 'electromagnetic')).toThrow(/matching/)
     for (const version of [0, 1.5, 16]) {
       expect(() => parseScene(optical({}, version), 'optical')).toThrow(/version/)
     }
@@ -290,7 +315,7 @@ describe('Scene validation', () => {
   it('does not silently drop invalid or incompatible items on export', () => {
     const mirror = makeItem('mirror', a, b)
     const scene = { name: 'scene', items: [mirror], groups: [] }
-    expect(() => serializeScene(scene, 'electrostatic')).toThrow(/kind/)
+    expect(() => serializeScene(scene, 'electromagnetic')).toThrow(/kind/)
     mirror.a = { x: Number.NaN, y: 0 }
     expect(() => serializeScene(scene, 'optical')).toThrow()
   })

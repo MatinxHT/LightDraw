@@ -32,6 +32,7 @@
   --blue: #397ff6;
   --gold: #ffcc55;
   --cyan: #68cff9;
+  --green: #4ade80;
   --purple: #bd96ff;
   --footer: #131c29;
   --side: clamp(192px, 15.8vw, 240px);
@@ -66,6 +67,7 @@
   --blue: #236bea;
   --gold: #df9000;
   --cyan: #087db2;
+  --green: #16a34a;
   --purple: #8657dc;
   --footer: #f5f8fc;
   color-scheme: light;

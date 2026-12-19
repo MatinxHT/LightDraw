@@ -26,6 +26,7 @@ export function Glyph({ kind }: { kind: Tool }) {
   let shape: ReactNode
   const gold = 'var(--gold)',
     cyan = 'var(--cyan)',
+    green = 'var(--green)',
     lavender = 'var(--purple)'
   const rgb = ['#ff6172', '#3ed994', '#549aff']
   switch (kind) {
@@ -157,7 +158,7 @@ export function Glyph({ kind }: { kind: Tool }) {
     case 'charge':
     case 'verticalWire':
       shape = (
-        <g stroke={kind === 'charge' ? '#ff6675' : cyan}>
+        <g stroke={kind === 'charge' ? '#ff6675' : green}>
           <circle cx="16" cy="14" r="10" />
           {kind === 'charge' ? <path d="M11 14h10m-5-5v10" /> : <circle cx="16" cy="14" r="2" />}
         </g>
@@ -167,14 +168,22 @@ export function Glyph({ kind }: { kind: Tool }) {
     case 'wire':
       shape = (
         <path
-          stroke={cyan}
+          stroke={kind === 'plate' ? cyan : green}
           d={kind === 'plate' ? 'M10 4h12v20H10ZM13 9h6m-3-3v6m-3 7h6' : 'M6 23 25 4m-7 0h7v7'}
         />
       )
       break
+    case 'mass':
+      shape = (
+        <g>
+          <circle cx="12" cy="16" r="7" stroke={gold} fill={gold} fillOpacity=".24" />
+          <path stroke={cyan} d="M12 16 27 5m-6 0h6v6" />
+        </g>
+      )
+      break
     default:
       shape = (
-        <g stroke={cyan}>
+        <g stroke={green}>
           <ellipse cx="16" cy="14" rx="12" ry={kind === 'verticalLoop' ? 4 : 10} />
           <path d="m14 1 4 3-4 3" />
         </g>

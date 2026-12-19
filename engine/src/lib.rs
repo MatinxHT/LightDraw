@@ -117,6 +117,7 @@ pub enum Kind {
     Slab,
     CircleBlocker,
     TransmissionGrating,
+    Mass,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -184,7 +185,7 @@ impl Default for Element {
 const STRIDE: usize = 20;
 fn decode(row: &[f64]) -> Option<Element> {
     use Kind::*;
-    const KINDS: [Kind; 23] = [
+    const KINDS: [Kind; 24] = [
         PointSource,
         Beam,
         Mirror,
@@ -208,6 +209,7 @@ fn decode(row: &[f64]) -> Option<Element> {
         Slab,
         CircleBlocker,
         TransmissionGrating,
+        Mass,
     ];
     if row.iter().any(|n| !n.is_finite()) {
         return None;
@@ -265,8 +267,8 @@ pub extern "C" fn simulate(mode: u32, density: usize) -> usize {
     });
     let (result, capped) = match (mode, elements) {
         (0, Some(items)) => optics::trace(&items, density.clamp(1, 1000)),
-        (1, Some(items)) => (fields::electric(&items, density.clamp(8, 96)), false),
-        (2, Some(items)) => (fields::magnetic(&items, density.clamp(4, 48)), false),
+        (1, Some(items)) => (fields::electromagnetic(&items, density.clamp(8, 96)), false),
+        (2, Some(_)) => (Vec::new(), false),
         _ => (vec![f64::NAN], false),
     };
     let length = result.len();

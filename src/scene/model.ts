@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-export const modes = ['optical', 'electrostatic', 'magnetostatic'] as const
+export const modes = ['optical', 'electromagnetic', 'gravitational'] as const
 // The order is the numeric ABI in engine/src/lib.rs.
 export const kinds = [
   'pointSource',
@@ -26,13 +26,14 @@ export const kinds = [
   'slab',
   'circleBlocker',
   'transmissionGrating',
+  'mass',
 ] as const
 export type Mode = (typeof modes)[number]
 
 export const densitySettings = {
   optical: { min: 1, max: 1000, initial: 17 },
-  electrostatic: { min: 8, max: 96, initial: 24 },
-  magnetostatic: { min: 4, max: 48, initial: 16 },
+  electromagnetic: { min: 8, max: 96, initial: 24 },
+  gravitational: { min: 10, max: 300, initial: 100 },
 } as const satisfies Record<Mode, { min: number; max: number; initial: number }>
 
 export type Kind = (typeof kinds)[number]
@@ -62,6 +63,9 @@ export type Item = Named & {
   refractiveIndex: number
   thickness: number
   transmission: number
+  mass: number
+  vx: number
+  vy: number
 }
 export type Group = { id: string; name: string; memberIds: string[]; primaryMemberId: string }
 export type Scene = Named & { items: Item[]; groups: Group[] }
@@ -80,12 +84,13 @@ export const isArc = (k: Kind) =>
 export const isLoop = (k: Kind) => k === 'loop' || k === 'verticalLoop'
 export const isGlass = (k: Kind) => k === 'circleGlass' || k === 'prism' || k === 'slab'
 export const isDisk = (k: Kind) => k === 'circleGlass' || k === 'circleBlocker'
-export const hasRadius = (k: Kind) => isDisk(k) || k === 'prism' || isLoop(k)
+export const isMass = (k: Kind) => k === 'mass'
+export const hasRadius = (k: Kind) => isDisk(k) || k === 'prism' || isLoop(k) || isMass(k)
 export const isPoint = (k: Kind) => k === 'pointSource' || k === 'charge' || k === 'verticalWire'
 export const isSource = (k: Kind) => k === 'pointSource' || k === 'beam'
 export const isLine = (k: Kind) => !isPoint(k) && !isArc(k) && !hasRadius(k)
 export const canRotate = (k: Kind) =>
-  k !== 'charge' && k !== 'verticalWire' && k !== 'loop' && !isDisk(k)
+  k !== 'charge' && k !== 'verticalWire' && k !== 'loop' && !isDisk(k) && !isMass(k)
 export const origin = (i: Item) => (isLine(i.kind) ? scale(add(i.a, i.b), 0.5) : i.a)
 export const orientation = (i: Item) =>
   isLine(i.kind) || isArc(i.kind) ? angle(i.a, i.b) : i.angle
@@ -111,7 +116,7 @@ export function makeItem(kind: Kind, a: Point, b: Point = a): Item {
     name: '',
     kind,
     a,
-    b: isDisk(kind) || kind === 'prism' ? a : b,
+    b: isDisk(kind) || kind === 'prism' || isMass(kind) ? a : b,
     angle:
       kind === 'beam'
         ? angle(a, b) + 90
@@ -131,10 +136,13 @@ export function makeItem(kind: Kind, a: Point, b: Point = a): Item {
     charge: 1,
     potential: 0,
     current: 1,
-    radius: hasRadius(kind) && length > 0 ? length : 80,
+    radius: isMass(kind) ? 18 : hasRadius(kind) && length > 0 ? length : 80,
     refractiveIndex: 1.5,
     thickness: 80,
     transmission: 0.5,
+    mass: 10,
+    vx: 0,
+    vy: 0,
   }
 }
 
@@ -190,6 +198,12 @@ export function transform(
               isSource(i.kind) || i.kind === 'verticalLoop' || i.kind === 'prism'
                 ? (i.angle + rotation) % 360
                 : i.angle,
+            ...(rotation && isMass(i.kind)
+              ? (() => {
+                  const { x: c, y: s } = polar(rotation, 1)
+                  return { vx: i.vx * c - i.vy * s, vy: i.vx * s + i.vy * c }
+                })()
+              : {}),
           }
         : i,
     ),

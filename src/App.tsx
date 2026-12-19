@@ -8,14 +8,22 @@ import { Canvas } from './canvas/Canvas'
 import type { Display } from './canvas/render'
 import { About } from './components/About'
 import { Button } from './components/Controls'
-import { ElementPalette } from './components/ElementPalette'
+import { ElementPalette, type MassDefaults } from './components/ElementPalette'
 import { Header } from './components/Header'
 import { Inspector } from './components/Inspector'
 import { Toolbar, type SceneAction } from './components/Toolbar'
 import { displayName, en, zh, type T } from './i18n/catalog'
 import { example } from './scene/examples'
 import { commit, defaultView, dirty, step, workspace, type Workspace } from './scene/history'
-import { modes, point, removeItems, transform, type Mode, type Tool } from './scene/model'
+import {
+  modes,
+  point,
+  removeItems,
+  transform,
+  type Item,
+  type Mode,
+  type Tool,
+} from './scene/model'
 import { MAX_BYTES, parseScene, serializeScene } from './scene/scene'
 
 function initial(t: T) {
@@ -43,6 +51,13 @@ export function App() {
   const [cancel, setCancel] = useState(0)
   const [busy, setBusy] = useState(false)
   const [panels, setPanels] = useState(() => ({ left: innerWidth > 760, right: innerWidth > 960 }))
+  const [gravityPlaying, setGravityPlaying] = useState(false)
+  const [gravityRestitution, setGravityRestitution] = useState(1)
+  const [gravityElapsed, setGravityElapsed] = useState(0)
+  const [gravityLiveItems, setGravityLiveItems] = useState<Item[] | null>(null)
+  const [gravityResetToken, setGravityResetToken] = useState(0)
+  const [gravityStepToken, setGravityStepToken] = useState(0)
+  const [massDefaults, setMassDefaults] = useState<MassDefaults>({ mass: 20, radius: 18 })
   const file = useRef<HTMLInputElement>(null)
   const canvas = useRef<{ png: () => Promise<Blob> }>(null)
   const modal = useRef<HTMLDialogElement>(null)
@@ -53,6 +68,7 @@ export function App() {
   }
   function choose(tool: Tool) {
     setCancel((n) => n + 1)
+    if (mode === 'gravitational' && tool !== 'select' && tool !== 'pan') setGravityPlaying(false)
     change({ tool })
     if (innerWidth <= 760) setPanels({ left: false, right: false })
   }
@@ -123,6 +139,7 @@ export function App() {
   function execute(action: SceneAction, saving = false) {
     setDialog(null)
     setCancel((n) => n + 1)
+    setGravityPlaying(false)
     if (action === 'open') {
       file.current?.click()
       return
@@ -160,6 +177,7 @@ export function App() {
     if (input || (!cmd && e.target instanceof HTMLSelectElement)) return
     if (cmd && (key === 'z' || key === 'y')) {
       e.preventDefault()
+      setGravityPlaying(false)
       change(step(doc, key === 'y' || e.shiftKey))
       return
     }
@@ -168,22 +186,33 @@ export function App() {
       return
     }
     if (cmd || e.altKey) return
+    if (e.code === 'Space' && mode === 'gravitational') {
+      e.preventDefault()
+      setGravityPlaying((p) => !p)
+      return
+    }
     if (key === 'v') choose('select')
     if (key === 'h') choose('pan')
     if (!selection.length) return
     if (key === 'delete' || key === 'backspace') {
       e.preventDefault()
-      change(commit(doc, removeItems(scene, selection), []))
+      if (mode === 'gravitational') setGravityPlaying(false)
+      const baseScene =
+        mode === 'gravitational' && gravityLiveItems ? { ...scene, items: gravityLiveItems } : scene
+      change(commit(doc, removeItems(baseScene, selection), []))
     }
     if (e.key.startsWith('Arrow')) {
       e.preventDefault()
+      if (mode === 'gravitational') setGravityPlaying(false)
+      const baseScene =
+        mode === 'gravitational' && gravityLiveItems ? { ...scene, items: gravityLiveItems } : scene
       const n = e.shiftKey ? 10 : 1
       const dx = key === 'arrowleft' ? -n : key === 'arrowright' ? n : 0
       const dy = key === 'arrowup' ? -n : key === 'arrowdown' ? n : 0
       change(
         commit(
           doc,
-          transform(scene, selection, point(0, 0), point(dx, mode === 'optical' ? dy : -dy)),
+          transform(baseScene, selection, point(0, 0), point(dx, mode === 'optical' ? dy : -dy)),
         ),
       )
     }
@@ -240,6 +269,7 @@ export function App() {
         {...{ mode, unsaved, t, english }}
         dark={display.dark}
         onMode={(m) => {
+          setGravityPlaying(false)
           setMode(m)
           if (innerWidth <= 760) setPanels({ left: false, right: false })
         }}
@@ -248,7 +278,26 @@ export function App() {
         onAbout={() => setDialog('about')}
         onExport={exportImage}
       />
-      <Toolbar key={mode} {...{ mode, doc, title, t, change, choose, request, save }} />
+      <Toolbar
+        key={mode}
+        {...{ mode, doc, title, t, change, choose, request, save }}
+        gravity={
+          mode === 'gravitational'
+            ? {
+                playing: gravityPlaying,
+                elapsed: gravityElapsed,
+                restitution: gravityRestitution,
+                onTogglePlay: () => setGravityPlaying((p) => !p),
+                onStep: () => setGravityStepToken((n) => n + 1),
+                onReset: () => {
+                  setGravityPlaying(false)
+                  setGravityResetToken((n) => n + 1)
+                },
+                onRestitution: setGravityRestitution,
+              }
+            : undefined
+        }
+      />
       <input
         type="file"
         ref={file}
@@ -262,7 +311,12 @@ export function App() {
       />
       <div className="workspace">
         {panels.left && (
-          <ElementPalette {...{ mode, tool, choose, t }} close={() => panel(true, false)} />
+          <ElementPalette
+            {...{ mode, tool, choose, t }}
+            close={() => panel(true, false)}
+            massDefaults={mode === 'gravitational' ? massDefaults : undefined}
+            onMassDefaults={mode === 'gravitational' ? setMassDefaults : undefined}
+          />
         )}
         <Canvas
           key={mode}
@@ -271,6 +325,28 @@ export function App() {
           showLeft={panels.left}
           showRight={panels.right}
           openPanel={(left) => panel(left, true)}
+          gravity={
+            mode === 'gravitational'
+              ? {
+                  playing: gravityPlaying,
+                  restitution: gravityRestitution,
+                  resetToken: gravityResetToken,
+                  stepToken: gravityStepToken,
+                  defaults: massDefaults,
+                  onPause: () => setGravityPlaying(false),
+                  onResume: () => setGravityPlaying(true),
+                  onReset: () => {
+                    setGravityPlaying(false)
+                    setGravityResetToken((n) => n + 1)
+                  },
+                  onSyncLive: (items, elapsed) => {
+                    setGravityLiveItems(items)
+                    setGravityElapsed(elapsed)
+                  },
+                  onNotify: setToast,
+                }
+              : undefined
+          }
         />
         {panels.right && (
           <Inspector
@@ -278,6 +354,8 @@ export function App() {
             {...{ mode, doc, change, t }}
             close={() => panel(false, false)}
             onInput={setEditing}
+            liveItems={mode === 'gravitational' ? gravityLiveItems : null}
+            onBeforeGravityEdit={() => setGravityPlaying(false)}
           />
         )}
       </div>

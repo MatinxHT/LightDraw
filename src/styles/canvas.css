@@ -89,6 +89,70 @@ canvas.delete {
   color: #ff7c7c;
   font-size: 14px;
 }
+.boundary-alert {
+  position: absolute;
+  left: 50%;
+  top: 44px;
+  transform: translateX(-50%);
+  z-index: 6;
+  width: min(92%, 520px);
+  background: var(--panel);
+  border: 1px solid var(--gold);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px #01071440;
+  padding: 13px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.boundary-alert-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-size: 13.5px;
+}
+.boundary-alert-head > svg {
+  width: 17px;
+  height: 17px;
+  color: var(--gold);
+  flex-shrink: 0;
+}
+.boundary-alert-head .btn {
+  margin-left: auto;
+  height: 26px;
+  min-width: 26px;
+  padding: 0;
+  color: var(--muted);
+}
+.boundary-alert p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--weak);
+  line-height: 1.55;
+}
+.boundary-alert-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 7px;
+  margin-top: 2px;
+}
+.boundary-alert-actions button {
+  height: 31px;
+  padding: 0 11px;
+  font-size: 12.5px;
+  gap: 6px;
+  border-radius: 7px;
+}
+.boundary-alert-actions button svg {
+  width: 14px;
+  height: 14px;
+}
+.boundary-alert-actions .danger:hover {
+  border-color: #f36b77;
+  color: #f36b77;
+}
 .empty {
   position: absolute;
   inset: 0;
@@ -148,6 +212,13 @@ footer i {
 footer .ready {
   background: #3fd6a6;
   box-shadow: 0 0 6px #3fd6a645;
+}
+footer .running {
+  background: #4895ff;
+  box-shadow: 0 0 8px #4895ff88;
+}
+footer .telemetry {
+  font-variant-numeric: tabular-nums;
 }
 .coords {
   margin-left: auto;

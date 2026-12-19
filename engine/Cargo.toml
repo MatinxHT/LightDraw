@@ -1,6 +1,6 @@
 [package]
 name = "lightdraw"
-version = "0.8.0"
+version = "0.8.1"
 description = "LightDraw simulation engine for ray optics and static electromagnetic fields"
 license = "GPL-3.0-only"
 repository = "https://github.com/MatinxHT/LightDraw"

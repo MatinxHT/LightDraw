@@ -90,9 +90,9 @@ test('dismisses the example picker on Escape, outside clicks and workspace chang
   await p.locator('footer').click()
   await expect(picker).toHaveAttribute('aria-expanded', 'false')
   await picker.click()
-  await button(p, '静电场').click()
+  await button(p, '静电磁场').click()
   await expect(picker).toHaveAttribute('aria-expanded', 'false')
-  await expect(picker).toHaveText('电偶极子')
+  await expect(picker).toHaveText('电磁复合场')
 })
 
 test('real Wasm and picture export for each canvas, preserving state across tabs', async ({
@@ -100,8 +100,7 @@ test('real Wasm and picture export for each canvas, preserving state across tabs
 }) => {
   for (const [tab, param, value] of [
     ['几何光学', '焦距', '244'],
-    ['静电场', '电荷量', '2'],
-    ['静磁场', '电流', '-3'],
+    ['静电磁场', '电荷量', '2'],
   ]) {
     await button(p, tab).click()
     await label(p, param).fill(value)
@@ -116,7 +115,7 @@ test('real Wasm and picture export for each canvas, preserving state across tabs
     expect(bytes.length).toBeGreaterThan(35000)
     expect(bytes.readUInt32BE(16)).toBe(Math.round((await canvas(p).boundingBox())!.width) * 2)
   }
-  await expect(p.locator('.dirty')).toHaveCount(3)
+  await expect(p.locator('.dirty')).toHaveCount(2)
   await button(p, '几何光学').click()
   await expect(label(p, '焦距')).toHaveValue('244')
   await p.keyboard.press('Control+z')
@@ -146,22 +145,16 @@ test('commit focused edits before saving, undo, guard cancellation, reopen, and 
   await open(p, buffer)
   await expect(p.locator('.toast')).toHaveText('已打开场景')
   await expect(p.getByRole('button', { name: /撤销/ })).toBeDisabled()
-  await button(p, '静电场').click()
+  await button(p, '静电磁场').click()
   await open(p, buffer)
   await expect(p.locator('.toast')).toContainText('对应')
   await expect(label(p, '电荷量')).toHaveValue('1')
-  for (const [tab, mode] of [
-    ['静电场', 'electrostatic'],
-    ['静磁场', 'magnetostatic'],
-  ]) {
-    await button(p, tab).click()
-    const data = await save(p)
-    expect(JSON.parse(data.toString()).sceneType).toBe(mode)
-    await open(p, data)
-    await expect(p.locator('.toast')).toHaveText('已打开场景')
-    await ready(p)
-    await expect(p.locator('footer')).toContainText('2 个元件')
-  }
+  const data = await save(p)
+  expect(JSON.parse(data.toString()).sceneType).toBe('electromagnetic')
+  await open(p, data)
+  await expect(p.locator('.toast')).toHaveText('已打开场景')
+  await ready(p)
+  await expect(p.locator('footer')).toContainText('4 个元件')
 })
 
 test('two-click placement, drag coalescing, rotation, grouping and delete', async ({ page: p }) => {
@@ -278,7 +271,7 @@ test('guard inactive and pending edits, preserve the scene on cancelled open, an
   await label(p, '焦距').press('Escape')
   expect(await guard()).toBe(false)
   await label(p, '焦距').fill('320')
-  await button(p, '静电场').click()
+  await button(p, '静电磁场').click()
   expect(await guard()).toBe(true)
   await button(p, '几何光学').click()
   await p.getByRole('button', { name: /打开场景/ }).click()

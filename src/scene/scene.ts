@@ -17,7 +17,11 @@ import {
 
 export const MAX_BYTES = 16 * 1024 * 1024
 const MAX_ITEMS = 10_000
-const versions: Record<Mode, number> = { optical: 15, electrostatic: 1, magnetostatic: 1 }
+const versions: Record<Mode, number> = {
+  optical: 15,
+  electromagnetic: 1,
+  gravitational: 1,
+}
 
 // On disk, elements live in typed arrays. The editor uses one list across all tools.
 type Column = { field: string; kinds: Kind[]; required?: boolean; since?: number }
@@ -39,16 +43,15 @@ const columns: Record<Mode, Column[]> = {
     { field: 'circleBlockers', since: 15, kinds: ['circleBlocker'] },
     { field: 'transmissionGratings', since: 15, kinds: ['transmissionGrating'] },
   ],
-  electrostatic: [
-    { field: 'charges', kinds: ['charge'], required: true },
+  electromagnetic: [
+    { field: 'charges', kinds: ['charge'] },
     { field: 'plates', kinds: ['plate'] },
-  ],
-  magnetostatic: [
-    { field: 'conductors', kinds: ['wire'], required: true },
+    { field: 'conductors', kinds: ['wire'] },
     { field: 'verticalConductors', kinds: ['verticalWire'] },
     { field: 'planarLoops', kinds: ['loop'] },
     { field: 'verticalLoops', kinds: ['verticalLoop'] },
   ],
+  gravitational: [{ field: 'bodies', kinds: ['mass'], required: true }],
 }
 
 const names: Record<Kind, string> = {
@@ -75,6 +78,7 @@ const names: Record<Kind, string> = {
   verticalWire: 'Vertical Conductor',
   loop: 'Planar Current Loop',
   verticalLoop: 'Vertical Current Loop',
+  mass: 'Uniform Mass',
 }
 
 function invalid(field: string): never {
@@ -212,6 +216,20 @@ function readItem(read: Read, baseKind: Kind): Item {
     if (baseKind === 'verticalLoop') item.angle = number(read, 'angleDegrees', 0)
     return item
   }
+  if (baseKind === 'mass') {
+    const item = makeItem('mass', point(read, 'position'))
+    item.radius = number(read, 'radius', 18)
+    if (item.radius <= 0) invalid('radius')
+    item.mass = number(read, 'mass', 10)
+    if (item.mass <= 0) invalid('mass')
+    const rawVelocity = read('velocity')
+    if (rawVelocity !== undefined) {
+      const vel = object(rawVelocity, 'velocity')
+      item.vx = number(vel, 'x', 0)
+      item.vy = number(vel, 'y', 0)
+    }
+    return item
+  }
 
   const curved = isArc(baseKind)
   const a = point(read, curved ? 'vertex' : 'start')
@@ -281,7 +299,11 @@ function readGroups(read: Read, ids: Set<string>): Group[] {
 function decode(document: unknown, mode: Mode): Scene {
   const root = object(document, 'document')
   const type = root('sceneType')
-  if (type !== mode && !(type === undefined && mode === 'optical')) {
+  const matches =
+    type === mode ||
+    (type === undefined && mode === 'optical') ||
+    (mode === 'electromagnetic' && (type === 'electrostatic' || type === 'magnetostatic'))
+  if (!matches) {
     throw new Error('请在对应的仿真画布打开此文件 / Open this file in the matching simulation')
   }
   const version = root('dataVersion')
@@ -297,7 +319,11 @@ function decode(document: unknown, mode: Mode): Scene {
   const ids = new Set<string>()
   const items: Item[] = []
   for (const { field, kinds, required } of columns[mode]) {
-    rows(read, field, required).forEach((row, index) => {
+    const needed =
+      required ||
+      (type === 'electrostatic' && field === 'charges') ||
+      (type === 'magnetostatic' && field === 'conductors')
+    rows(read, field, needed).forEach((row, index) => {
       const fields = object(row, field)
       const item = readItem(fields, kinds[0])
       if (mode === 'optical') {
@@ -396,6 +422,14 @@ function encodeItem(item: Item) {
         radius: item.radius,
         currentAmperes: item.current,
         angleDegrees: kind === 'verticalLoop' ? item.angle : undefined,
+      }
+    case 'mass':
+      return {
+        name,
+        position: a,
+        radius: item.radius,
+        mass: item.mass,
+        velocity: { x: item.vx, y: item.vy },
       }
     default:
       return line

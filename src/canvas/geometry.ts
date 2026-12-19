@@ -7,6 +7,7 @@ import {
   isArc,
   isDisk,
   isLine,
+  isMass,
   isPoint,
   origin,
   point,
@@ -74,6 +75,7 @@ export function glassVertices(i: Item) {
 }
 
 function itemDistance(i: Item, p: Point) {
+  if (isMass(i.kind)) return Math.max(0, distance(p, i.a) - i.radius)
   if (isDisk(i.kind)) return Math.abs(distance(p, i.a) - i.radius)
   if (i.kind === 'slab' || i.kind === 'prism') {
     const v = glassVertices(i)
@@ -116,7 +118,7 @@ export function bounds(i: Item) {
   if (isLine(i.kind)) points.push(i.b)
   if (i.kind === 'verticalLoop') points = loopEnds(i)
   if (i.kind === 'slab' || i.kind === 'prism') points = glassVertices(i)
-  if (i.kind === 'loop' || isDisk(i.kind))
+  if (i.kind === 'loop' || isDisk(i.kind) || isMass(i.kind))
     points = [sub(i.a, point(i.radius, i.radius)), add(i.a, point(i.radius, i.radius))]
   if (isArc(i.kind)) {
     const { start, half } = arcAngles(i)

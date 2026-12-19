@@ -4,8 +4,10 @@
 //! physical direction, including lines integrated backwards from a sink.
 //! A path starts with its point count followed by interleaved x, y coordinates.
 //! A count of zero introduces a magnetic sample (x, y, signed Bz in teslas).
+//! `electromagnetic` packs `[electric_len, ...electric_data, ...magnetic_data]`
+//! when non-empty.
 
-use crate::Point;
+use crate::{Element, Point};
 
 mod contours;
 mod electric;
@@ -13,6 +15,25 @@ mod magnetic;
 
 pub use electric::electric;
 pub use magnetic::magnetic;
+
+pub fn electromagnetic(elements: &[Element], density: usize) -> Vec<f64> {
+    let e = electric(elements, density.clamp(8, 96));
+    if e.first().is_some_and(|x| x.is_nan()) {
+        return e;
+    }
+    let m = magnetic(elements, (density / 2).clamp(4, 48));
+    if m.first().is_some_and(|x| x.is_nan()) {
+        return m;
+    }
+    if e.is_empty() && m.is_empty() {
+        return Vec::new();
+    }
+    let mut output = Vec::with_capacity(1 + e.len() + m.len());
+    output.push(e.len() as f64);
+    output.extend_from_slice(&e);
+    output.extend_from_slice(&m);
+    output
+}
 
 fn append_path(output: &mut Vec<f64>, points: &[Point]) {
     if points.len() < 2 {
@@ -69,4 +90,37 @@ fn unpack_paths(mut data: &[f64]) -> Vec<Vec<Point>> {
         data = remain;
     }
     paths
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Kind;
+
+    #[test]
+    fn electromagnetic_combines_electric_and_magnetic_sections() {
+        assert!(electromagnetic(&[], 24).is_empty());
+        let charge = Element {
+            kind: Kind::Charge,
+            a: Point::new(-100.0, 0.0),
+            charge: 1.0,
+            ..Element::default()
+        };
+        let wire = Element {
+            kind: Kind::VerticalWire,
+            a: Point::new(100.0, 0.0),
+            current: 1.0,
+            ..Element::default()
+        };
+        let combined = electromagnetic(&[charge, wire], 24);
+        let electric_len = combined[0] as usize;
+        assert_eq!(
+            &combined[1..1 + electric_len],
+            electric(&[charge], 24).as_slice()
+        );
+        assert_eq!(
+            &combined[1 + electric_len..],
+            magnetic(&[wire], 12).as_slice()
+        );
+    }
 }

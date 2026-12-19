@@ -54,6 +54,9 @@
   .actions .btn:first-child span {
     display: none;
   }
+  .sim-controls .collision-mode {
+    max-width: 112px;
+  }
   .toolbar {
     gap: 2px;
     padding: 0 10px;
@@ -78,7 +81,8 @@
   }
   .actions span,
   .actions .divider,
-  .density label {
+  .density label,
+  .sim-controls .btn span {
     display: none;
   }
   .btn.primary {

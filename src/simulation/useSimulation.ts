@@ -45,7 +45,16 @@ export function useSimulation(mode: Mode, items: Item[], density: number) {
     }
     return () => worker.terminate()
   }, [])
-  useEffect(() => enqueue.current({ mode, items, density }), [mode, items, density])
+  useEffect(() => {
+    if (mode === 'gravitational') return
+    enqueue.current({ mode, items, density })
+  }, [mode, items, density])
+  if (mode === 'gravitational') {
+    return {
+      result: { mode, items, density, data: new Float64Array(), elapsed: 0 },
+      pending: false,
+    }
+  }
   const pending = done?.items !== items || done.mode !== mode || done.density !== density
   return { result: done?.mode === mode ? done : undefined, pending }
 }

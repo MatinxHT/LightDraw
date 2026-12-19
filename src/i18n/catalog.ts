@@ -8,8 +8,8 @@ export const en: T = (_, s) => s
 
 export const names: Record<Tool | Mode, [string, string]> = {
   optical: ['几何光学', 'Optics'],
-  electrostatic: ['静电场', 'Electrostatics'],
-  magnetostatic: ['静磁场', 'Magnetostatics'],
+  electromagnetic: ['静电磁场', 'Electromagnetics'],
+  gravitational: ['平面引力场', 'Gravity'],
   select: ['选择与移动', 'Select and move'],
   pan: ['平移画布', 'Pan'],
   delete: ['删除元件', 'Erase'],
@@ -38,6 +38,7 @@ export const names: Record<Tool | Mode, [string, string]> = {
   verticalWire: ['垂直导线', 'Vertical wire'],
   loop: ['平面线圈', 'Loop'],
   verticalLoop: ['垂直线圈', 'Vertical loop'],
+  mass: ['均匀质点', 'Uniform mass'],
 }
 export const palette: Record<Mode, [string, string, Tool[]][]> = {
   optical: [
@@ -54,11 +55,12 @@ export const palette: Record<Mode, [string, string, Tool[]][]> = {
       ['screen', 'aperture', 'circleBlocker', 'grating', 'transmissionGrating', 'concaveGrating'],
     ],
   ],
-  electrostatic: [['电荷与导体', 'Charges & conductors', ['charge', 'plate']]],
-  magnetostatic: [
+  electromagnetic: [
+    ['电荷与导体', 'Charges & conductors', ['charge', 'plate']],
     ['载流导线', 'Conductors', ['wire', 'verticalWire']],
     ['圆形电流', 'Current loops', ['loop', 'verticalLoop']],
   ],
+  gravitational: [['质点模型', 'Mass bodies', ['mass']]],
 }
 export function nextName(base: string, items: { name: string }[]) {
   const used = new Set(items.map((i) => i.name))

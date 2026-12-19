@@ -127,12 +127,10 @@ try {
     1000,
   )
   await measure('1000 rays × 1000 lenses', -355, 0)
-  await page.getByText('静电场', { exact: true }).click()
-  await measure('dipole', -150, 0)
-  await page.getByText('静磁场', { exact: true }).click()
-  await measure('opposing currents', -130, 0)
+  await page.getByText('静电磁场', { exact: true }).click()
+  await measure('electromagnetic', -150, 0)
   await page.reload()
-  await page.getByText('静磁场', { exact: true }).click()
+  await page.getByText('静电磁场', { exact: true }).click()
   const verticalLoops = Array.from({ length: 8 }, (_, i) => ({
     center: { x: 0, y: (i - 3.5) * 60 },
     radius: 150,
@@ -141,10 +139,10 @@ try {
   await load(
     {
       dataVersion: 1,
-      sceneType: 'magnetostatic',
+      sceneType: 'electromagnetic',
       scene: { name: 'Benchmark', conductors: [], verticalLoops },
     },
-    48,
+    96,
   )
   await measure('8 vertical loops', 0, -30)
 } finally {

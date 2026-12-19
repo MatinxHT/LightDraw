@@ -10,8 +10,12 @@ import {
   FolderOpen,
   Hand,
   MousePointer2,
+  Pause,
+  Play,
   Redo2,
+  RotateCcw,
   Save,
+  StepForward,
   Undo2,
 } from 'lucide-react'
 import { shortcut } from '../browser'
@@ -25,11 +29,21 @@ const tools = ['select', 'pan', 'delete'] as const
 const icons = [MousePointer2, Hand, Eraser]
 const densityLabel: Record<Mode, (t: T) => string> = {
   optical: (t) => t('光线密度', 'Ray density'),
-  electrostatic: (t) => t('场线密度', 'Field lines'),
-  magnetostatic: (t) => t('磁场密度', 'Field density'),
+  electromagnetic: (t) => t('场线密度', 'Field lines'),
+  gravitational: (t) => t('模拟倍速 %', 'Speed %'),
 }
 
 export type SceneAction = 'open' | number
+
+export type GravityToolbarProps = {
+  playing: boolean
+  elapsed: number
+  restitution: number
+  onTogglePlay: () => void
+  onStep: () => void
+  onReset: () => void
+  onRestitution: (value: number) => void
+}
 
 type Props = {
   t: T
@@ -40,9 +54,10 @@ type Props = {
   choose: (tool: Tool) => void
   request: (action: SceneAction) => void
   save: () => void
+  gravity?: GravityToolbarProps
 }
 
-export function Toolbar({ t, mode, doc, title, change, choose, request, save }: Props) {
+export function Toolbar({ t, mode, doc, title, change, choose, request, save, gravity }: Props) {
   const { scene, tool } = doc
   const { min, max } = densitySettings[mode]
   const [menu, setMenu] = useState(false)
@@ -136,6 +151,48 @@ export function Toolbar({ t, mode, doc, title, change, choose, request, save }: 
           </Button>
         )
       })}
+      {mode === 'gravitational' && gravity && (
+        <>
+          <i className="divider" />
+          <div className="sim-controls">
+            <Button
+              label={
+                gravity.playing
+                  ? t('暂停模拟 · Space', 'Pause · Space')
+                  : t('开始模拟 · Space', 'Play · Space')
+              }
+              className={gravity.playing ? 'sim-active' : 'sim-play'}
+              onClick={gravity.onTogglePlay}
+            >
+              {gravity.playing ? <Pause /> : <Play />}
+              <span>{gravity.playing ? t('暂停', 'Pause') : t('运行', 'Play')}</span>
+            </Button>
+            <Button
+              label={t('单步演进', 'Step forward')}
+              disabled={gravity.playing}
+              onClick={gravity.onStep}
+            >
+              <StepForward />
+            </Button>
+            <Button
+              label={t('重置到初始状态 (t = 0)', 'Reset to t = 0')}
+              disabled={!gravity.playing && gravity.elapsed === 0}
+              onClick={gravity.onReset}
+            >
+              <RotateCcw />
+            </Button>
+            <select
+              className="collision-mode"
+              aria-label={t('碰撞模式', 'Collision mode')}
+              value={gravity.restitution}
+              onChange={(e) => gravity.onRestitution(Number(e.target.value))}
+            >
+              <option value={1}>{t('完全弹性碰撞 (e=1)', 'Elastic (e=1)')}</option>
+              <option value={0}>{t('完全非弹性碰撞 (e=0)', 'Inelastic (e=0)')}</option>
+            </select>
+          </div>
+        </>
+      )}
       <div className="density">
         <label htmlFor="density">{densityLabel[mode](t)}</label>
         <input
@@ -153,7 +210,7 @@ export function Toolbar({ t, mode, doc, title, change, choose, request, save }: 
           defaultValue={doc.density}
           min={min}
           max={max}
-          aria-label={t('密度数值', 'Density value')}
+          aria-label={densityLabel[mode](t)}
           onKeyDown={(e) => {
             if (e.key === 'Enter') e.currentTarget.blur()
           }}

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { CircleHelp, Download, Globe2, Magnet, Moon, Sun, Triangle, Zap } from 'lucide-react'
+import { CircleHelp, Download, Globe2, Moon, Orbit, Sun, Triangle, Zap } from 'lucide-react'
 import { version } from '../../package.json'
 import { names, type T } from '../i18n/catalog'
 import { modes, type Mode } from '../scene/model'
 import { Button } from './Controls'
 
-const tabs = [Triangle, Zap, Magnet]
+const tabs = [Triangle, Zap, Orbit]
 
 type Props = {
   t: T
