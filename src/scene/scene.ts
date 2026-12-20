@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import {
+  circuitKinds,
+  defaultCircuitData,
   isArc,
+  isCircuitComponent,
+  isCircuitKind,
   isDisk,
   isGlass,
   isLoop,
   makeItem,
   uuid,
+  type CircuitKind,
   type Group,
   type Item,
   type Kind,
@@ -21,6 +26,7 @@ const versions: Record<Mode, number> = {
   optical: 15,
   electromagnetic: 1,
   gravitational: 1,
+  circuit: 1,
 }
 
 // On disk, elements live in typed arrays. The editor uses one list across all tools.
@@ -52,6 +58,13 @@ const columns: Record<Mode, Column[]> = {
     { field: 'verticalLoops', kinds: ['verticalLoop'] },
   ],
   gravitational: [{ field: 'bodies', kinds: ['mass'], required: true }],
+  circuit: [
+    { field: 'wires', kinds: ['circuitWire'] },
+    {
+      field: 'components',
+      kinds: circuitKinds.filter((k) => k !== 'circuitWire'),
+    },
+  ],
 }
 
 const names: Record<Kind, string> = {
@@ -79,6 +92,24 @@ const names: Record<Kind, string> = {
   loop: 'Planar Current Loop',
   verticalLoop: 'Vertical Current Loop',
   mass: 'Uniform Mass',
+  circuitWire: 'Wire',
+  dcSource: 'DC Source',
+  acSource: 'AC Source',
+  ground: 'Ground',
+  resistor: 'Resistor',
+  rheostat: 'Rheostat',
+  bulb: 'Bulb',
+  thermistor: 'Thermistor',
+  switchSpst: 'SPST Switch',
+  switchSpdt: 'SPDT Switch',
+  capacitor: 'Capacitor',
+  inductor: 'Inductor',
+  diode: 'Diode',
+  bridgeRectifier: 'Bridge Rectifier',
+  transformer: 'Transformer',
+  galvanometer: 'Galvanometer',
+  ammeter: 'Ammeter',
+  voltmeter: 'Voltmeter',
 }
 
 function invalid(field: string): never {
@@ -228,6 +259,90 @@ function readItem(read: Read, baseKind: Kind): Item {
       item.vx = number(vel, 'x', 0)
       item.vy = number(vel, 'y', 0)
     }
+    return item
+  }
+  if (baseKind === 'circuitWire') {
+    const a = point(read, 'start')
+    const b = point(read, 'end')
+    const item = makeItem('circuitWire', a, b)
+    const rawPts = read('points')
+    const wirePoints: Point[] = []
+    if (rawPts !== undefined) {
+      if (!Array.isArray(rawPts) || rawPts.length > 200) invalid('points')
+      for (const p of rawPts) {
+        const pt = object(p, 'points')
+        wirePoints.push({ x: number(pt, 'x'), y: number(pt, 'y') })
+      }
+    }
+    item.circuit = { wirePoints }
+    return item
+  }
+  if (isCircuitComponent(baseKind)) {
+    const componentKinds = circuitKinds.filter((k): k is Exclude<CircuitKind, 'circuitWire'> =>
+      isCircuitComponent(k),
+    )
+    const kind = choice(read('kind'), 'kind', componentKinds)
+    const item = makeItem(kind, point(read, 'position'))
+    item.angle = number(read, 'angleDegrees', 0)
+    const def = defaultCircuitData(kind)
+    const rawParams = read('params')
+    const p = rawParams !== undefined ? object(rawParams, 'params') : () => undefined
+    const next = { ...def }
+    if (def.emf !== undefined) next.emf = number(p, 'emf', def.emf)
+    if (def.internalResistance !== undefined) {
+      next.internalResistance = Math.max(0, number(p, 'internalResistance', def.internalResistance))
+    }
+    if (def.frequency !== undefined) {
+      next.frequency = Math.max(0.01, number(p, 'frequency', def.frequency))
+    }
+    if (def.phase !== undefined) next.phase = number(p, 'phase', def.phase)
+    if (def.resistance !== undefined) {
+      next.resistance = Math.max(0, number(p, 'resistance', def.resistance))
+    }
+    if (def.wiper !== undefined) {
+      next.wiper = Math.min(1, Math.max(0, number(p, 'wiper', def.wiper)))
+    }
+    if (def.ratedPower !== undefined) {
+      next.ratedPower = Math.max(0.001, number(p, 'ratedPower', def.ratedPower))
+    }
+    if (def.temperature !== undefined) {
+      next.temperature = Math.min(200, Math.max(-50, number(p, 'temperature', def.temperature)))
+    }
+    if (def.beta !== undefined) next.beta = Math.max(100, number(p, 'beta', def.beta))
+    if (def.closed !== undefined) {
+      const v = p('closed')
+      next.closed = typeof v === 'boolean' ? v : def.closed
+    }
+    if (def.throwIndex !== undefined) {
+      const v = p('throwIndex')
+      next.throwIndex = v === 1 ? 1 : 0
+    }
+    if (def.capacitance !== undefined) {
+      next.capacitance = Math.max(1e-6, number(p, 'capacitance', def.capacitance))
+    }
+    if (def.initialVoltage !== undefined) {
+      next.initialVoltage = number(p, 'initialVoltage', def.initialVoltage)
+    }
+    if (def.inductance !== undefined) {
+      next.inductance = Math.max(1e-6, number(p, 'inductance', def.inductance))
+    }
+    if (def.forwardVoltage !== undefined) {
+      next.forwardVoltage = Math.max(0, number(p, 'forwardVoltage', def.forwardVoltage))
+    }
+    if (def.primaryTurns !== undefined) {
+      next.primaryTurns = Math.max(1, number(p, 'primaryTurns', def.primaryTurns))
+    }
+    if (def.secondaryTurns !== undefined) {
+      next.secondaryTurns = Math.max(1, number(p, 'secondaryTurns', def.secondaryTurns))
+    }
+    if (def.fullScaleCurrent !== undefined) {
+      next.fullScaleCurrent = Math.max(1e-4, number(p, 'fullScaleCurrent', def.fullScaleCurrent))
+    }
+    if (def.centerZero !== undefined) {
+      const v = p('centerZero')
+      next.centerZero = typeof v === 'boolean' ? v : def.centerZero
+    }
+    item.circuit = next
     return item
   }
 
@@ -431,7 +546,25 @@ function encodeItem(item: Item) {
         mass: item.mass,
         velocity: { x: item.vx, y: item.vy },
       }
+    case 'circuitWire':
+      return {
+        name,
+        start: a,
+        end: b,
+        points: item.circuit?.wirePoints ?? [],
+      }
     default:
+      if (isCircuitKind(kind)) {
+        const { wirePoints: _ignored, ...params } = item.circuit ?? {}
+        void _ignored
+        return {
+          name,
+          kind,
+          position: a,
+          angleDegrees: item.angle,
+          params,
+        }
+      }
       return line
   }
 }

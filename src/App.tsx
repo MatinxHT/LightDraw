@@ -16,6 +16,8 @@ import { displayName, en, zh, type T } from './i18n/catalog'
 import { example } from './scene/examples'
 import { commit, defaultView, dirty, step, workspace, type Workspace } from './scene/history'
 import {
+  CIRCUIT_GRID,
+  isCircuitComponent,
   modes,
   point,
   removeItems,
@@ -24,6 +26,9 @@ import {
   type Mode,
   type Tool,
 } from './scene/model'
+import { primary } from './canvas/geometry'
+import { moveCircuitSelection } from './canvas/circuitInteraction'
+import type { ComponentReading, JunctionNode, WireReading } from './simulation/circuit'
 import { MAX_BYTES, parseScene, serializeScene } from './scene/scene'
 
 function initial(t: T) {
@@ -58,12 +63,27 @@ export function App() {
   const [gravityResetToken, setGravityResetToken] = useState(0)
   const [gravityStepToken, setGravityStepToken] = useState(0)
   const [massDefaults, setMassDefaults] = useState<MassDefaults>({ mass: 20, radius: 18 })
+  const [circuitPlaying, setCircuitPlaying] = useState(true)
+  const [circuitElapsed, setCircuitElapsed] = useState(0)
+  const [circuitResetToken, setCircuitResetToken] = useState(0)
+  const [circuitStepToken, setCircuitStepToken] = useState(0)
+  const [circuitPlaceAngle, setCircuitPlaceAngle] = useState(0)
+  const [circuitReadings, setCircuitReadings] = useState<Map<string, ComponentReading>>(
+    () => new Map(),
+  )
+  const [circuitWireReadings, setCircuitWireReadings] = useState<Map<string, WireReading>>(
+    () => new Map(),
+  )
+  const [circuitJunctions, setCircuitJunctions] = useState<JunctionNode[]>([])
+  const [selectedJunctionKey, setSelectedJunctionKey] = useState<string | null>(null)
+  const [circuitHasAc, setCircuitHasAc] = useState(false)
   const file = useRef<HTMLInputElement>(null)
   const canvas = useRef<{ png: () => Promise<Blob> }>(null)
   const modal = useRef<HTMLDialogElement>(null)
   const unsaved = modes.map((m) => dirty(docs[m]) || (m === mode && editing))
 
   function change(patch: Partial<Workspace>) {
+    if (patch.selection && patch.selection.length > 0) setSelectedJunctionKey(null)
     setDocs((all) => ({ ...all, [mode]: { ...all[mode], ...patch } }))
   }
   function choose(tool: Tool) {
@@ -147,6 +167,10 @@ export function App() {
     const next = example(mode, action, t)
     const replacement = workspace(mode, next)
     const state = commit(doc, next, replacement.selection)
+    if (mode === 'circuit') {
+      setSelectedJunctionKey(null)
+      setCircuitResetToken((n) => n + 1)
+    }
     change({
       ...state,
       saved: action === -1 ? (saving ? scene : doc.saved) : next,
@@ -191,6 +215,31 @@ export function App() {
       setGravityPlaying((p) => !p)
       return
     }
+    if (e.code === 'Space' && mode === 'circuit') {
+      e.preventDefault()
+      setCircuitPlaying((p) => !p)
+      return
+    }
+    if (key === 'w' && mode === 'circuit') {
+      choose('circuitWire')
+      return
+    }
+    if (key === 'r' && mode === 'circuit') {
+      e.preventDefault()
+      if (tool !== 'select' && tool !== 'pan' && tool !== 'delete' && tool !== 'circuitWire') {
+        setCircuitPlaceAngle((a) => (a + 90) % 360)
+      } else if (selection.length > 0) {
+        const { pivot } = primary(scene, selection)
+        const rotatable = selection.filter((id) => {
+          const it = scene.items.find((x) => x.id === id)
+          return it && isCircuitComponent(it.kind)
+        })
+        if (rotatable.length > 0) {
+          change(commit(doc, transform(scene, rotatable, pivot, point(0, 0), 90)))
+        }
+      }
+      return
+    }
     if (key === 'v') choose('select')
     if (key === 'h') choose('pan')
     if (!selection.length) return
@@ -206,13 +255,16 @@ export function App() {
       if (mode === 'gravitational') setGravityPlaying(false)
       const baseScene =
         mode === 'gravitational' && gravityLiveItems ? { ...scene, items: gravityLiveItems } : scene
-      const n = e.shiftKey ? 10 : 1
+      const n = mode === 'circuit' ? CIRCUIT_GRID : e.shiftKey ? 10 : 1
       const dx = key === 'arrowleft' ? -n : key === 'arrowright' ? n : 0
       const dy = key === 'arrowup' ? -n : key === 'arrowdown' ? n : 0
+      const ySign = mode === 'optical' || mode === 'circuit' ? 1 : -1
       change(
         commit(
           doc,
-          transform(baseScene, selection, point(0, 0), point(dx, mode === 'optical' ? dy : -dy)),
+          mode === 'circuit'
+            ? moveCircuitSelection(baseScene, selection, point(dx, dy * ySign))
+            : transform(baseScene, selection, point(0, 0), point(dx, dy * ySign)),
         ),
       )
     }
@@ -297,6 +349,17 @@ export function App() {
               }
             : undefined
         }
+        circuit={
+          mode === 'circuit'
+            ? {
+                playing: circuitPlaying,
+                elapsed: circuitElapsed,
+                onTogglePlay: () => setCircuitPlaying((p) => !p),
+                onStep: () => setCircuitStepToken((n) => n + 1),
+                onReset: () => setCircuitResetToken((n) => n + 1),
+              }
+            : undefined
+        }
       />
       <input
         type="file"
@@ -347,6 +410,25 @@ export function App() {
                 }
               : undefined
           }
+          circuit={
+            mode === 'circuit'
+              ? {
+                  playing: circuitPlaying,
+                  resetToken: circuitResetToken,
+                  stepToken: circuitStepToken,
+                  placeAngle: circuitPlaceAngle,
+                  selectedJunctionKey,
+                  onSelectJunction: setSelectedJunctionKey,
+                  onSyncReadings: (readings, wireReadings, junctionNodes, hasAc, elapsed) => {
+                    setCircuitReadings(readings)
+                    setCircuitWireReadings(wireReadings)
+                    setCircuitJunctions(junctionNodes)
+                    setCircuitHasAc(hasAc)
+                    setCircuitElapsed(elapsed)
+                  },
+                }
+              : undefined
+          }
         />
         {panels.right && (
           <Inspector
@@ -356,6 +438,15 @@ export function App() {
             onInput={setEditing}
             liveItems={mode === 'gravitational' ? gravityLiveItems : null}
             onBeforeGravityEdit={() => setGravityPlaying(false)}
+            circuitReadings={mode === 'circuit' ? circuitReadings : undefined}
+            circuitWireReadings={mode === 'circuit' ? circuitWireReadings : undefined}
+            circuitHasAc={mode === 'circuit' ? circuitHasAc : undefined}
+            selectedJunction={
+              mode === 'circuit' && selectedJunctionKey
+                ? (circuitJunctions.find((j) => j.key === selectedJunctionKey) ?? null)
+                : null
+            }
+            onClearJunction={() => setSelectedJunctionKey(null)}
           />
         )}
       </div>

@@ -122,10 +122,15 @@ export function ElementPalette({
                   '蓝色渲染电场线（点电荷/带电平板），绿色渲染磁感线（导线/线圈）。选中元件可在右侧编辑参数。',
                   'Electric field lines render in blue (charges/plates) and magnetic field lines in green (wires/loops). Select an element to edit its parameters.',
                 )
-              : t(
-                  '点击画布放置质点位置，拖动或移动鼠标确定初始速度的大小与方向，再次点击或松开完成新增。',
-                  'Click to set position, drag or move to set initial velocity magnitude and direction, then click or release to place.',
-                )}
+              : mode === 'circuit'
+                ? t(
+                    '点击画布放置元件（按 R 旋转 90°）。点击引脚或按 W 连线；实心圆点为结合点（点击可查看 KCL 流入/流出电流），虚接导线自动以半圆弧跨接。双击开关切通断，可直拖滑片。',
+                    'Click canvas to place parts (R rotates 90°). Click pins or press W to wire; click solid junction dots to inspect KCL currents, non-connected crossings jump automatically.',
+                  )
+                : t(
+                    '点击画布放置质点位置，拖动或移动鼠标确定初始速度的大小与方向，再次点击或松开完成新增。',
+                    'Click to set position, drag or move to set initial velocity magnitude and direction, then click or release to place.',
+                  )}
           </p>
         )}
       </div>

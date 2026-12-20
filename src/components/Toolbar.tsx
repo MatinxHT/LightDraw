@@ -31,6 +31,7 @@ const densityLabel: Record<Mode, (t: T) => string> = {
   optical: (t) => t('光线密度', 'Ray density'),
   electromagnetic: (t) => t('场线密度', 'Field lines'),
   gravitational: (t) => t('模拟倍速 %', 'Speed %'),
+  circuit: (t) => t('时间速率', 'Time speed'),
 }
 
 export type SceneAction = 'open' | number
@@ -45,6 +46,14 @@ export type GravityToolbarProps = {
   onRestitution: (value: number) => void
 }
 
+export type CircuitToolbarProps = {
+  playing: boolean
+  elapsed: number
+  onTogglePlay: () => void
+  onStep: () => void
+  onReset: () => void
+}
+
 type Props = {
   t: T
   mode: Mode
@@ -55,9 +64,21 @@ type Props = {
   request: (action: SceneAction) => void
   save: () => void
   gravity?: GravityToolbarProps
+  circuit?: CircuitToolbarProps
 }
 
-export function Toolbar({ t, mode, doc, title, change, choose, request, save, gravity }: Props) {
+export function Toolbar({
+  t,
+  mode,
+  doc,
+  title,
+  change,
+  choose,
+  request,
+  save,
+  gravity,
+  circuit,
+}: Props) {
   const { scene, tool } = doc
   const { min, max } = densitySettings[mode]
   const [menu, setMenu] = useState(false)
@@ -190,6 +211,35 @@ export function Toolbar({ t, mode, doc, title, change, choose, request, save, gr
               <option value={1}>{t('完全弹性碰撞 (e=1)', 'Elastic (e=1)')}</option>
               <option value={0}>{t('完全非弹性碰撞 (e=0)', 'Inelastic (e=0)')}</option>
             </select>
+          </div>
+        </>
+      )}
+      {mode === 'circuit' && circuit && (
+        <>
+          <i className="divider" />
+          <div className="sim-controls">
+            <Button
+              label={
+                circuit.playing
+                  ? t('暂停仿真 · Space', 'Pause · Space')
+                  : t('运行仿真 · Space', 'Run · Space')
+              }
+              className={circuit.playing ? 'sim-active' : 'sim-play'}
+              onClick={circuit.onTogglePlay}
+            >
+              {circuit.playing ? <Pause /> : <Play />}
+              <span>{circuit.playing ? t('暂停', 'Pause') : t('仿真', 'Run')}</span>
+            </Button>
+            <Button
+              label={t('单步仿真', 'Step forward')}
+              disabled={circuit.playing}
+              onClick={circuit.onStep}
+            >
+              <StepForward />
+            </Button>
+            <Button label={t('重置状态 (t = 0)', 'Reset to t = 0')} onClick={circuit.onReset}>
+              <RotateCcw />
+            </Button>
           </div>
         </>
       )}

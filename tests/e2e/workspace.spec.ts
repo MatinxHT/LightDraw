@@ -3,7 +3,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { unzipSync } from 'fflate'
 import { readFile } from 'node:fs/promises'
-import pkg from '../../package.json' with { type: 'json' }
 
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
 const canvas = (p: Page) => p.locator('canvas[data-ready]')
@@ -34,11 +33,12 @@ test('offers the matching source and licenses without downloading them on startu
   const resources = await p.evaluate(() =>
     performance.getEntriesByType('resource').map((r) => r.name),
   )
+  const version = (await readFile('VERSION', 'utf8')).trim()
   expect(resources.some((url) => url.endsWith('/source.zip'))).toBe(false)
-  await expect(p.locator('header .brand small')).toHaveText(pkg.version)
+  await expect(p.locator('header .brand small')).toHaveText(version)
   await p.locator('header .brand').click()
   const dialog = p.getByRole('dialog')
-  await expect(dialog.locator('.brand small')).toHaveText(`v${pkg.version}`)
+  await expect(dialog.locator('.brand small')).toHaveText(`v${version}`)
   await expect(dialog.getByRole('link', { name: 'GPL-3.0-only' })).toHaveAttribute(
     'href',
     '/LICENSE.txt',
@@ -52,7 +52,7 @@ test('offers the matching source and licenses without downloading them on startu
   await dialog.getByRole('link', { name: '下载本版源码' }).click()
   const archive = testInfo.outputPath('source.zip')
   const download = await pending
-  expect(download.suggestedFilename()).toMatch(/^lightdraw-.*-source\.zip$/)
+  expect(download.suggestedFilename()).toBe(`lightdraw-${version}-source.zip`)
   await download.saveAs(archive)
   const bytes = await readFile(archive)
   expect(bytes.equals(await readFile('artifacts/cloudflare-pages/wwwroot/source.zip'))).toBe(true)
@@ -61,6 +61,7 @@ test('offers the matching source and licenses without downloading them on startu
   expect(entries).toEqual(
     expect.arrayContaining([
       'LICENSE',
+      'VERSION',
       'package-lock.json',
       'engine/Cargo.lock',
       'scripts/build-cloudflare-pages.sh',

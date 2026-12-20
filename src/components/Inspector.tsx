@@ -14,8 +14,10 @@ import {
 } from 'lucide-react'
 import { displayName, nextName, type T } from '../i18n/catalog'
 import { Button, Glyph } from './Controls'
+import { CircuitInspector, JunctionKclInspector } from './CircuitInspector'
 import { primary, selectionFor } from '../canvas/geometry'
 import { bodiesFromItems } from '../simulation/gravity'
+import type { ComponentReading, JunctionNode, WireReading } from '../simulation/circuit'
 import { commit, type Workspace } from '../scene/history'
 import {
   angle,
@@ -52,6 +54,11 @@ type Props = {
   onInput: (dirty: boolean) => void
   liveItems?: Item[] | null
   onBeforeGravityEdit?: () => void
+  circuitReadings?: Map<string, ComponentReading>
+  circuitWireReadings?: Map<string, WireReading>
+  circuitHasAc?: boolean
+  selectedJunction?: JunctionNode | null
+  onClearJunction?: () => void
 }
 
 interface FieldProps {
@@ -115,20 +122,48 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function Properties({ doc, change, mode, t, liveItems, onBeforeGravityEdit }: Props) {
+function Properties({
+  doc,
+  change,
+  mode,
+  t,
+  liveItems,
+  onBeforeGravityEdit,
+  circuitReadings,
+  circuitWireReadings,
+  circuitHasAc,
+  selectedJunction,
+  onClearJunction,
+}: Props) {
   const { scene, selection } = doc
   const activeScene = mode === 'gravitational' && liveItems ? { ...scene, items: liveItems } : scene
   const { item, group, pivot } = primary(activeScene, selection)
   const sliderStart = useRef<Workspace | null>(null)
   const [step, setStep] = useState(15)
   const [more, setMore] = useState(false)
-  if (!item)
+  if (!item) {
+    if (mode === 'circuit' && selectedJunction) {
+      return (
+        <JunctionKclInspector
+          node={selectedJunction}
+          scene={activeScene}
+          t={t}
+          onClear={() => onClearJunction?.()}
+        />
+      )
+    }
     return (
       <div className="nothing">
         <SlidersHorizontal />
-        {t('选择元件以编辑属性', 'Select an element to edit its properties.')}
+        {mode === 'circuit'
+          ? t(
+              '选择元件编辑属性，或点击实心导线节点查看 KCL 流入/流出电流',
+              'Select a component to edit, or click a solid wire junction to inspect KCL currents.',
+            )
+          : t('选择元件以编辑属性', 'Select an element to edit its properties.')}
       </div>
     )
+  }
   const k = item.kind
   const multi = selection.length > 1
   const arc = isArc(k),
@@ -249,108 +284,123 @@ function Properties({ doc, change, mode, t, liveItems, onBeforeGravityEdit }: Pr
           )}
         </div>
       )}
-      <Section title={t('几何参数', 'Geometry')}>
-        <label className="minor">
-          {arc ? t('顶点坐标', 'Vertex') : t('中心坐标', 'Center')} <small>mm</small>
-        </label>
-        {coords(pivot, (p) => apply(transform(activeScene, selection, pivot, sub(p, pivot))))}
-        {line &&
-          !multi &&
-          num(t('长度', 'Length'), length, 'mm', (n) => update(resized(item, n)), 0.001)}
-        {k === 'slab' &&
-          !multi &&
-          num(
-            t('厚度', 'Thickness'),
-            item.thickness,
-            'mm',
-            (thickness) => update({ thickness }),
-            0.001,
-          )}
-        {hasRadius(k) &&
-          !multi &&
-          num(
-            k === 'prism'
-              ? t('外接圆半径', 'Circumradius')
-              : k === 'mass'
-                ? t('体积半径', 'Radius')
-                : t('半径', 'Radius'),
-            item.radius,
-            'mm',
-            (radius) => update({ radius }),
-            k === 'mass' ? 2 : 0.001,
-            k === 'mass' ? 200 : 1e9,
-          )}
-        {k === 'mass' && !multi && (
-          <label className="field level">
-            {t('调节大小', 'Size')}
-            <input
-              type="range"
-              style={
-                {
-                  '--value': Math.min(100, Math.max(0, ((item.radius - 4) / 76) * 100)) + '%',
-                } as CSSProperties
-              }
-              aria-label={t('调节大小', 'Size')}
-              min="4"
-              max="80"
-              value={Math.min(80, Math.max(4, item.radius))}
-              onPointerDown={(e) => {
-                sliderStart.current = doc
-                e.currentTarget.setPointerCapture(e.pointerId)
-              }}
-              onLostPointerCapture={() => {
-                sliderStart.current = null
-              }}
-              onChange={(e) => update({ radius: +e.target.value }, sliderStart.current ?? doc)}
-            />
-            <output>{Math.round(item.radius)}</output>
+      {mode === 'circuit' ? (
+        <CircuitInspector
+          item={item}
+          multi={multi}
+          doc={doc}
+          t={t}
+          num={num}
+          update={update}
+          rotate={rotate}
+          reading={circuitReadings?.get(item.id)}
+          wireReading={circuitWireReadings?.get(item.id)}
+          hasAc={circuitHasAc}
+        />
+      ) : (
+        <Section title={t('几何参数', 'Geometry')}>
+          <label className="minor">
+            {arc ? t('顶点坐标', 'Vertex') : t('中心坐标', 'Center')} <small>mm</small>
           </label>
-        )}
-        {arc && !multi && (
-          <>
-            {num(t('曲率半径', 'Radius'), length, 'mm', (n) => update(resized(item, n)), 0.001)}
-            {num(t('圆心角', 'Arc'), item.arc, '°', (arc) => update({ arc }), 1, 359.9)}
-          </>
-        )}
-        {canRotate(k) && (
-          <>
-            {num(t('角度', 'Angle'), rotation, '°', (n) => rotate(n - rotation))}
-            <div className="step">
-              {num(t('旋转步长', 'Step'), step, '°', setStep, 0.001, 360)}
-              <Button
-                label={t('逆时针', 'Counterclockwise')}
-                onClick={() => rotate(mode === 'optical' ? -step : step)}
-              >
-                <RotateCcw />
-              </Button>
-              <Button
-                label={t('顺时针', 'Clockwise')}
-                onClick={() => rotate(mode === 'optical' ? step : -step)}
-              >
-                <RotateCw />
-              </Button>
-            </div>
-            {!multi && (
-              <>
-                <button className="expand" aria-expanded={more} onClick={() => setMore(!more)}>
-                  {arc ? t('曲率中心', 'Curvature center') : t('旋转点坐标', 'Rotation handle')}{' '}
-                  <ChevronDown />
-                </button>
-                {more &&
-                  coords(
-                    arc ? item.b : handle(item),
-                    (p) => {
-                      if (distance(p, pivot) < 0.001) return
-                      if (arc) update({ b: p })
-                      else rotate(angle(pivot, p) - angle(pivot, handle(item)))
-                    },
-                    true,
-                  )}
-              </>
+          {coords(pivot, (p) => apply(transform(activeScene, selection, pivot, sub(p, pivot))))}
+          {line &&
+            !multi &&
+            num(t('长度', 'Length'), length, 'mm', (n) => update(resized(item, n)), 0.001)}
+          {k === 'slab' &&
+            !multi &&
+            num(
+              t('厚度', 'Thickness'),
+              item.thickness,
+              'mm',
+              (thickness) => update({ thickness }),
+              0.001,
             )}
-          </>
-        )}
-      </Section>
+          {hasRadius(k) &&
+            !multi &&
+            num(
+              k === 'prism'
+                ? t('外接圆半径', 'Circumradius')
+                : k === 'mass'
+                  ? t('体积半径', 'Radius')
+                  : t('半径', 'Radius'),
+              item.radius,
+              'mm',
+              (radius) => update({ radius }),
+              k === 'mass' ? 2 : 0.001,
+              k === 'mass' ? 200 : 1e9,
+            )}
+          {k === 'mass' && !multi && (
+            <label className="field level">
+              {t('调节大小', 'Size')}
+              <input
+                type="range"
+                style={
+                  {
+                    '--value': Math.min(100, Math.max(0, ((item.radius - 4) / 76) * 100)) + '%',
+                  } as CSSProperties
+                }
+                aria-label={t('调节大小', 'Size')}
+                min="4"
+                max="80"
+                value={Math.min(80, Math.max(4, item.radius))}
+                onPointerDown={(e) => {
+                  sliderStart.current = doc
+                  e.currentTarget.setPointerCapture(e.pointerId)
+                }}
+                onLostPointerCapture={() => {
+                  sliderStart.current = null
+                }}
+                onChange={(e) => update({ radius: +e.target.value }, sliderStart.current ?? doc)}
+              />
+              <output>{Math.round(item.radius)}</output>
+            </label>
+          )}
+          {arc && !multi && (
+            <>
+              {num(t('曲率半径', 'Radius'), length, 'mm', (n) => update(resized(item, n)), 0.001)}
+              {num(t('圆心角', 'Arc'), item.arc, '°', (arc) => update({ arc }), 1, 359.9)}
+            </>
+          )}
+          {canRotate(k) && (
+            <>
+              {num(t('角度', 'Angle'), rotation, '°', (n) => rotate(n - rotation))}
+              <div className="step">
+                {num(t('旋转步长', 'Step'), step, '°', setStep, 0.001, 360)}
+                <Button
+                  label={t('逆时针', 'Counterclockwise')}
+                  onClick={() => rotate(mode === 'optical' ? -step : step)}
+                >
+                  <RotateCcw />
+                </Button>
+                <Button
+                  label={t('顺时针', 'Clockwise')}
+                  onClick={() => rotate(mode === 'optical' ? step : -step)}
+                >
+                  <RotateCw />
+                </Button>
+              </div>
+              {!multi && (
+                <>
+                  <button className="expand" aria-expanded={more} onClick={() => setMore(!more)}>
+                    {arc ? t('曲率中心', 'Curvature center') : t('旋转点坐标', 'Rotation handle')}{' '}
+                    <ChevronDown />
+                  </button>
+                  {more &&
+                    coords(
+                      arc ? item.b : handle(item),
+                      (p) => {
+                        if (distance(p, pivot) < 0.001) return
+                        if (arc) update({ b: p })
+                        else rotate(angle(pivot, p) - angle(pivot, handle(item)))
+                      },
+                      true,
+                    )}
+                </>
+              )}
+            </>
+          )}
+        </Section>
+      )}
       {!multi &&
         mode === 'optical' &&
         (lens ||

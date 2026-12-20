@@ -46,10 +46,10 @@ export function useSimulation(mode: Mode, items: Item[], density: number) {
     return () => worker.terminate()
   }, [])
   useEffect(() => {
-    if (mode === 'gravitational') return
+    if (mode === 'gravitational' || mode === 'circuit') return
     enqueue.current({ mode, items, density })
   }, [mode, items, density])
-  if (mode === 'gravitational') {
+  if (mode === 'gravitational' || mode === 'circuit') {
     return {
       result: { mode, items, density, data: new Float64Array(), elapsed: 0 },
       pending: false,

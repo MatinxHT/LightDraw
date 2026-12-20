@@ -181,6 +181,166 @@ export function Glyph({ kind }: { kind: Tool }) {
         </g>
       )
       break
+    case 'circuitWire':
+      shape = (
+        <g stroke={green}>
+          <path d="M4 21h10V7h14" />
+          <circle cx="4" cy="21" r="2.2" fill={green} stroke="none" />
+          <circle cx="28" cy="7" r="2.2" fill={green} stroke="none" />
+        </g>
+      )
+      break
+    case 'dcSource':
+      shape = (
+        <g stroke={gold}>
+          <path d="M2 14h10M20 14h10M12 5v18" />
+          <path d="M18 9v10" strokeWidth="2.8" />
+          <path d="M7 7v4M5 9h4" strokeWidth="1.4" />
+        </g>
+      )
+      break
+    case 'acSource':
+      shape = (
+        <g stroke={gold}>
+          <path d="M2 14h5M25 14h5" />
+          <circle cx="16" cy="14" r="9" />
+          <path d="M11 14c1.5-4.5 3.5-4.5 5 0s3.5 4.5 5 0" />
+        </g>
+      )
+      break
+    case 'ground':
+      shape = (
+        <g stroke={green}>
+          <path d="M16 4v10M8 14h16M11 19h10M14 24h4" />
+        </g>
+      )
+      break
+    case 'resistor':
+      shape = (
+        <g stroke={cyan}>
+          <path d="M2 14h6M24 14h6" />
+          <rect x="8" y="9" width="16" height="10" rx="1" fill={cyan} fillOpacity=".12" />
+        </g>
+      )
+      break
+    case 'rheostat':
+      shape = (
+        <g stroke={cyan}>
+          <path d="M2 18h6M24 18h6" />
+          <rect x="8" y="13" width="16" height="10" rx="1" fill={cyan} fillOpacity=".12" />
+          <path stroke={gold} d="M16 3v9m-3-3 3 3 3-3" />
+        </g>
+      )
+      break
+    case 'bulb':
+      shape = (
+        <g stroke={gold}>
+          <path d="M2 14h5M25 14h5" />
+          <circle cx="16" cy="14" r="9" fill={gold} fillOpacity=".16" />
+          <path d="M10.5 8.5l11 11M21.5 8.5l-11 11" />
+        </g>
+      )
+      break
+    case 'thermistor':
+      shape = (
+        <g stroke={cyan}>
+          <path d="M2 14h6M24 14h6" />
+          <rect x="8" y="9" width="16" height="10" rx="1" fill={cyan} fillOpacity=".12" />
+          <path stroke="#ff7c7c" d="M6 24h4l14-20" />
+        </g>
+      )
+      break
+    case 'switchSpst':
+      shape = (
+        <g stroke="currentColor">
+          <path d="M2 17h7M23 17h7" />
+          <path stroke={gold} d="M9 17l13-9" strokeWidth="2" />
+          <circle cx="9" cy="17" r="2" fill="currentColor" stroke="none" />
+          <circle cx="23" cy="17" r="2" fill="currentColor" stroke="none" />
+        </g>
+      )
+      break
+    case 'switchSpdt':
+      shape = (
+        <g stroke="currentColor">
+          <path d="M2 14h7M23 8h7M23 20h7" />
+          <path stroke={gold} d="M9 14l13-6" strokeWidth="2" />
+          <circle cx="9" cy="14" r="2" fill="currentColor" stroke="none" />
+          <circle cx="23" cy="8" r="2" fill="currentColor" stroke="none" />
+          <circle cx="23" cy="20" r="2" fill="currentColor" stroke="none" />
+        </g>
+      )
+      break
+    case 'capacitor':
+      shape = (
+        <g stroke={cyan}>
+          <path d="M2 14h11M19 14h11" />
+          <path d="M13 5v18M19 5v18" strokeWidth="2.2" />
+        </g>
+      )
+      break
+    case 'inductor':
+      shape = (
+        <g stroke={lavender}>
+          <path d="M2 16h3a3.5 5 0 0 1 7 0a3.5 5 0 0 1 7 0a3.5 5 0 0 1 7 0h4" />
+        </g>
+      )
+      break
+    case 'diode':
+      shape = (
+        <g stroke={cyan}>
+          <path d="M2 14h8M21 14h9" />
+          <path d="M10 7l11 7-11 7Z" fill={cyan} fillOpacity=".2" />
+          <path d="M21 7v14" strokeWidth="2.2" />
+        </g>
+      )
+      break
+    case 'bridgeRectifier':
+      shape = (
+        <g stroke={cyan}>
+          <path d="M16 1v3M16 24v3M2 14h4M26 14h4" />
+          <path d="M16 4 26 14 16 24 6 14Z" fill={cyan} fillOpacity=".14" />
+          <path stroke={gold} d="M10 10l2-2M20 8l2 2M10 18l2 2M20 20l2-2" strokeWidth="1.8" />
+        </g>
+      )
+      break
+    case 'transformer':
+      shape = (
+        <g stroke={lavender}>
+          <path d="M4 6h4a3 2.5 0 0 1 0 5a3 2.5 0 0 1 0 5a3 2.5 0 0 1 0 5H4" />
+          <path d="M28 6h-4a3 2.5 0 0 0 0 5a3 2.5 0 0 0 0 5a3 2.5 0 0 0 0 5h4" />
+          <path stroke={gold} d="M14.5 5v18M17.5 5v18" />
+        </g>
+      )
+      break
+    case 'galvanometer':
+      shape = (
+        <g stroke={green}>
+          <path d="M2 14h4M26 14h4" />
+          <circle cx="16" cy="14" r="10" fill={green} fillOpacity=".12" />
+          <path d="M11 19a7 7 0 0 1 10 0" strokeOpacity=".5" />
+          <path stroke={gold} d="M16 19l4-9" />
+        </g>
+      )
+      break
+    case 'ammeter':
+      shape = (
+        <g stroke="#ff7c7c">
+          <path d="M2 14h4M26 14h4" />
+          <circle cx="16" cy="14" r="10" fill="#ff7c7c" fillOpacity=".12" />
+          <path d="M12.5 19l3.5-10 3.5 10M13.7 16h4.6" />
+        </g>
+      )
+      break
+    case 'voltmeter':
+      shape = (
+        <g stroke={cyan}>
+          <path d="M2 14h4M26 14h4" />
+          <circle cx="16" cy="14" r="10" fill={cyan} fillOpacity=".12" />
+          <path d="M12.2 9l3.8 10 3.8-10" />
+        </g>
+      )
+      break
     default:
       shape = (
         <g stroke={green}>

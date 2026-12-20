@@ -5,6 +5,8 @@ import {
   angle,
   distance,
   isArc,
+  isCircuitComponent,
+  isCircuitWire,
   isDisk,
   isLine,
   isMass,
@@ -20,13 +22,14 @@ import {
   type Point,
   type Scene,
 } from '../scene/model'
+import { componentPins, rotateLocalPoint, wirePolyline } from '../simulation/circuit'
 import type { View } from '../scene/history'
 
 export type Size = { width: number; height: number }
 export const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v))
 export function projection({ width, height }: Size, view: View, mode: Mode) {
   const unit = Math.min(width / 900, height / 610) * view.zoom
-  const sign = mode === 'optical' ? 1 : -1
+  const sign = mode === 'optical' || mode === 'circuit' ? 1 : -1
   const x = width / 2 - view.center.x * unit,
     y = height / 2 - view.center.y * sign * unit
   return {
@@ -75,6 +78,31 @@ export function glassVertices(i: Item) {
 }
 
 function itemDistance(i: Item, p: Point) {
+  if (isCircuitWire(i.kind)) {
+    const pts = wirePolyline(i)
+    let best = Infinity
+    for (let k = 0; k < pts.length - 1; k++) {
+      best = Math.min(best, segmentDistance(p, pts[k], pts[k + 1]))
+    }
+    return best
+  }
+  if (isCircuitComponent(i.kind)) {
+    const local = rotateLocalPoint(sub(p, i.a), -i.angle)
+    const minX = i.kind === 'ground' ? -18 : i.kind === 'bridgeRectifier' ? -54 : -34
+    const maxX = i.kind === 'ground' ? 18 : i.kind === 'bridgeRectifier' ? 54 : 34
+    const minY =
+      i.kind === 'rheostat'
+        ? -36
+        : i.kind === 'ground'
+          ? -4
+          : i.kind === 'bridgeRectifier'
+            ? -54
+            : -24
+    const maxY = i.kind === 'ground' ? 28 : i.kind === 'bridgeRectifier' ? 54 : 24
+    const dx = Math.max(minX - local.x, 0, local.x - maxX)
+    const dy = Math.max(minY - local.y, 0, local.y - maxY)
+    return Math.hypot(dx, dy)
+  }
   if (isMass(i.kind)) return Math.max(0, distance(p, i.a) - i.radius)
   if (isDisk(i.kind)) return Math.abs(distance(p, i.a) - i.radius)
   if (i.kind === 'slab' || i.kind === 'prism') {
@@ -95,9 +123,17 @@ function itemDistance(i: Item, p: Point) {
 }
 
 export function hit(scene: Scene, p: Point, unit: number) {
+  // In circuit mode, prefer hitting components over wires that overlap their pins.
+  const circuitComp = scene.items.findLast(
+    (i) => isCircuitComponent(i.kind) && itemDistance(i, p) * unit < 10,
+  )
+  if (circuitComp) return circuitComp
   // An element inside glass stays selectable even if the glass was added last.
   const edge = scene.items.findLast(
-    (i) => itemDistance(i, p) * unit < (isPoint(i.kind) ? 16 : i.kind.endsWith('Lens') ? 14 : 10),
+    (i) =>
+      !isCircuitComponent(i.kind) &&
+      itemDistance(i, p) * unit <
+        (isCircuitWire(i.kind) ? 9 : isPoint(i.kind) ? 16 : i.kind.endsWith('Lens') ? 14 : 10),
   )
   return (
     edge ??
@@ -115,6 +151,11 @@ export function hit(scene: Scene, p: Point, unit: number) {
 
 export function bounds(i: Item) {
   let points = [i.a]
+  if (isCircuitWire(i.kind)) points = wirePolyline(i)
+  else if (isCircuitComponent(i.kind)) {
+    const pins = componentPins(i).map((pin) => pin.world)
+    points = [...pins, add(i.a, point(-36, -32)), add(i.a, point(36, 32))]
+  }
   if (isLine(i.kind)) points.push(i.b)
   if (i.kind === 'verticalLoop') points = loopEnds(i)
   if (i.kind === 'slab' || i.kind === 'prism') points = glassVertices(i)

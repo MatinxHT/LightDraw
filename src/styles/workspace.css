@@ -45,7 +45,7 @@ aside {
   scrollbar-color: var(--card-edge) transparent;
 }
 .left .panel-body {
-  padding: 0 14px 18px;
+  padding: 0 14px 26px;
 }
 h3 {
   margin: 0;
@@ -72,12 +72,17 @@ h3 {
   color: var(--weak);
   font-size: 12px;
 }
+.left[data-mode='circuit'] .palette button {
+  height: 52px;
+  gap: 2px;
+}
 .left[data-mode='optical'] .palette button {
-  height: clamp(51px, calc((100dvh - 401px) / 10), 76px);
+  height: clamp(50px, calc((100dvh - 401px) / 10), 66px);
   gap: 3px;
 }
-.left[data-mode='optical'] .palette .glyph {
-  height: 23px;
+.left[data-mode='optical'] .palette .glyph,
+.left[data-mode='circuit'] .palette .glyph {
+  height: 22px;
 }
 .palette button:hover {
   color: var(--text);
@@ -100,7 +105,7 @@ h3 {
   font-size: 11.5px;
 }
 .left .subtext {
-  margin-top: 20px;
+  margin-top: 12px;
 }
 .mass-defaults {
   margin-top: 14px;

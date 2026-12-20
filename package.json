@@ -1,6 +1,5 @@
 {
   "name": "lightdraw",
-  "version": "0.8.1",
   "description": "An interactive browser lab for ray optics, electrostatics and magnetostatics",
   "homepage": "https://lightdraw.martinphysics.club/",
   "repository": "github:MatinxHT/LightDraw",

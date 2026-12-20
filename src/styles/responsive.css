@@ -33,20 +33,23 @@
     height: 22px;
   }
 }
-@media (max-width: 1190px) {
+@media (max-width: 1240px) {
   nav {
-    gap: 6px;
-    left: 47%;
+    gap: 4px;
+    left: 48%;
   }
   nav button {
-    padding: 0 9px;
+    padding: 0 8px;
+    gap: 6px;
+    font-size: 13.5px;
   }
   .en nav {
     gap: 0;
   }
   .en nav button {
-    font-size: 13px;
-    gap: 5px;
+    font-size: 12.5px;
+    gap: 4px;
+    padding: 0 6px;
   }
   .actions {
     gap: 2px;

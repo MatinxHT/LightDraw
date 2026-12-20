@@ -10,6 +10,7 @@ import {
   type Ref,
 } from 'react'
 import {
+  Activity,
   AlertTriangle,
   ArrowUpRight,
   Compass,
@@ -24,10 +25,20 @@ import {
   Scan,
   PanelLeftOpen,
   PanelRightOpen,
+  Waves,
   X,
 } from 'lucide-react'
 import { displayName, names, nextName, type T } from '../i18n/catalog'
 import { Button } from '../components/Controls'
+import { CircuitScope } from '../components/CircuitScope'
+import {
+  findNearestPin,
+  findNearestWirePoint,
+  moveCircuitSelection,
+  toggleSwitchItem,
+  wiperFromWorld,
+} from './circuitInteraction'
+import { rheostatWiperWorld, type CircuitVisual } from './circuitRender'
 import { bounds, fit, hit, primary, projection, selectionFor, zoomAt } from './geometry'
 import { commit, type Workspace } from '../scene/history'
 import {
@@ -37,6 +48,8 @@ import {
   distance,
   handle,
   isArc,
+  isCircuitComponent,
+  isCircuitWire,
   hasRadius,
   isDisk,
   isMass,
@@ -45,6 +58,7 @@ import {
   makeItem,
   point,
   rad,
+  snapCircuit,
   sub,
   toolItem,
   transform,
@@ -63,6 +77,18 @@ import {
   type GravityVisual,
 } from './render'
 import { useSimulation } from '../simulation/useSimulation'
+import {
+  circuitTimeScale,
+  createCircuitState,
+  formatTime,
+  orthogonalRoute,
+  simplifyPolyline,
+  stepCircuitSimulation,
+  type CircuitSimulationState,
+  type ComponentReading,
+  type JunctionNode,
+  type WireReading,
+} from '../simulation/circuit'
 import {
   advanceSimulation,
   applyBodiesToItems,
@@ -92,6 +118,22 @@ export type GravityCanvasProps = {
   onNotify?: (message: string) => void
 }
 
+export type CircuitCanvasProps = {
+  playing: boolean
+  resetToken: number
+  stepToken: number
+  placeAngle: number
+  selectedJunctionKey: string | null
+  onSelectJunction: (key: string | null) => void
+  onSyncReadings: (
+    readings: Map<string, ComponentReading>,
+    wireReadings: Map<string, WireReading>,
+    junctionNodes: JunctionNode[],
+    hasAc: boolean,
+    elapsed: number,
+  ) => void
+}
+
 type Props = {
   mode: Mode
   doc: Workspace
@@ -105,9 +147,10 @@ type Props = {
   openPanel: (left: boolean) => void
   cancel: number
   gravity?: GravityCanvasProps
+  circuit?: CircuitCanvasProps
 }
 type Drag = {
-  action: 'pan' | 'move' | 'rotate' | 'box' | 'velocity' | 'placeVelocity'
+  action: 'pan' | 'move' | 'rotate' | 'box' | 'velocity' | 'placeVelocity' | 'wiper'
   start: Point
   pixel: Point
   ids: string[]
@@ -117,11 +160,26 @@ type Drag = {
   dragged?: boolean
 }
 
-function toolHint(tool: Tool, started: boolean, t: T) {
+function toolHint(tool: Tool, started: boolean, t: T, wiring = false) {
+  if (wiring) {
+    return t(
+      '点击目标引脚或已有导线完成连线，点击空白处添加折点，按 Tab 切换折线方向，右键取消',
+      'Click a pin or wire to finish, click empty space for a corner, Tab to flip bend, right-click to cancel',
+    )
+  }
   if (tool === 'select') return ''
   if (tool === 'delete') return t('点击要删除的元件', 'Click an element to erase')
   if (tool === 'pan') return t('拖动画布以平移', 'Drag to pan')
   const kind = kindOf(tool)
+  if (isCircuitWire(kind)) {
+    return t('点击元件引脚或网格点开始连线', 'Click any pin or grid point to start wiring')
+  }
+  if (isCircuitComponent(kind)) {
+    return t(
+      '点击画布放置元件（按 R 顺时针旋转 90°）',
+      'Click canvas to place component (R to rotate 90°)',
+    )
+  }
   if (isMass(kind)) {
     return started
       ? t(
@@ -159,15 +217,22 @@ export function Canvas({
   openPanel,
   cancel,
   gravity,
+  circuit,
 }: Props) {
   const { view, scene, tool, selection, density } = doc
   const canvas = useRef<HTMLCanvasElement>(null)
   const base = useRef<HTMLCanvasElement>(null)
   const simRef = useRef<GravitySimulationState | null>(null)
+  const circuitSimRef = useRef<CircuitSimulationState | null>(null)
   const [simTick, setSimTick] = useState(0)
+  const [circuitTick, setCircuitTick] = useState(0)
   const [boundaryWarning, setBoundaryWarning] = useState<string[]>([])
   const [showField, setShowField] = useState(true)
   const [showVectors, setShowVectors] = useState(true)
+  const [showFlow, setShowFlow] = useState(true)
+  const [showScope, setShowScope] = useState(false)
+  const [wireAnchor, setWireAnchor] = useState<Point[] | null>(null)
+  const [wireFlip, setWireFlip] = useState(false)
   const [size, setSize] = useState({ width: 900, height: 610 })
   const [cursor, setCursor] = useState<Point>()
   const [start, setStart] = useState<Point>()
@@ -177,7 +242,9 @@ export function Canvas({
   const proj = projection(size, view, mode)
   const placing = tool !== 'select' && tool !== 'pan' && tool !== 'delete'
   const isGravity = mode === 'gravitational'
+  const isCircuit = mode === 'circuit'
   const playing = isGravity && !!gravity?.playing
+  const circuitPlaying = isCircuit && !!circuit?.playing
   const restitution = gravity?.restitution ?? 1
   const massDefaults = gravity?.defaults ?? { mass: 20, radius: 18 }
 
@@ -260,6 +327,79 @@ export function Canvas({
       )
     : undefined
 
+  const hoverPin =
+    isCircuit && cursor && !drag && (tool === 'select' || tool === 'circuitWire' || !!wireAnchor)
+      ? findNearestPin(active, cursor, proj.unit)
+      : undefined
+
+  const wireDraft =
+    isCircuit && wireAnchor && wireAnchor.length > 0 && cursor
+      ? (() => {
+          const pinHit = findNearestPin(active, cursor, proj.unit)
+          const wireHit = !pinHit ? findNearestWirePoint(active, cursor, proj.unit) : undefined
+          const target = pinHit ? pinHit.pin.world : wireHit ? wireHit.point : snapCircuit(cursor)
+          const last = wireAnchor[wireAnchor.length - 1]
+          const previewPts = simplifyPolyline([
+            ...wireAnchor,
+            ...orthogonalRoute(last, target, wireFlip),
+            target,
+          ])
+          return { points: previewPts, targetPin: pinHit?.pin }
+        })()
+      : undefined
+
+  const componentGhost: Item | undefined =
+    isCircuit && placing && isCircuitComponent(kindOf(tool)) && cursor && !wireAnchor
+      ? {
+          ...toolItem(tool, snapCircuit(cursor)),
+          angle: circuit?.placeAngle ?? 0,
+        }
+      : undefined
+
+  if (isCircuit && !circuitSimRef.current) {
+    circuitSimRef.current = createCircuitState(active.items)
+  }
+  const circuitSim = isCircuit ? circuitSimRef.current : null
+
+  const findNearestJunction = (p: Point) => {
+    if (!circuitSim) return undefined
+    const maxDist = Math.max(8, 13 / Math.max(0.2, proj.unit))
+    let best: JunctionNode | undefined
+    let bestD = maxDist
+    for (const jn of circuitSim.junctionNodes) {
+      const d = distance(jn.pos, p)
+      if (d < bestD) {
+        bestD = d
+        best = jn
+      }
+    }
+    return best
+  }
+
+  const hoverJunction =
+    isCircuit && cursor && !drag && tool === 'select' && !wireAnchor
+      ? findNearestJunction(cursor)
+      : undefined
+
+  const circuitVisual: CircuitVisual | undefined =
+    isCircuit && circuitSim
+      ? {
+          readings: circuitSim.readings,
+          wireReadings: circuitSim.wireReadings,
+          junctions: circuitSim.junctions,
+          junctionNodes: circuitSim.junctionNodes,
+          wireCrossings: circuitSim.wireCrossings,
+          flowOffset: circuitSim.flowOffset,
+          showFlow,
+          hasAc: circuitSim.telemetry.hasAc,
+          hoverPin: hoverJunction ? undefined : hoverPin,
+          hoverJunctionKey: hoverJunction?.key,
+          selectedJunctionKey: circuit?.selectedJunctionKey ?? undefined,
+          wireDraft,
+          componentGhost,
+        }
+      : undefined
+
   const frame = {
     mode,
     t,
@@ -268,9 +408,10 @@ export function Canvas({
     selection,
     data: result?.data,
     gravity: gravityVisual,
+    circuit: circuitVisual,
     ...display,
   }
-  const hint = toolHint(tool, !!start, t)
+  const hint = toolHint(tool, !!start, t, !!wireAnchor)
 
   useLayoutEffect(() => {
     const el = canvas.current!
@@ -288,7 +429,54 @@ export function Canvas({
     setStart(undefined)
     setDraft(undefined)
     setDrag(undefined)
+    setWireAnchor(null)
   }, [scene, tool, cancel])
+
+  useEffect(() => {
+    if (!isCircuit) return
+    circuitSimRef.current = createCircuitState(scene.items)
+    const sim = circuitSimRef.current
+    circuit?.onSyncReadings(
+      new Map(sim.readings),
+      new Map(sim.wireReadings),
+      sim.junctionNodes,
+      sim.telemetry.hasAc,
+      sim.time,
+    )
+    setCircuitTick((n) => n + 1)
+  }, [isCircuit, circuit?.resetToken])
+
+  useEffect(() => {
+    if (!isCircuit) return
+    if (!circuitSimRef.current) circuitSimRef.current = createCircuitState(scene.items)
+    else stepCircuitSimulation(circuitSimRef.current, scene.items, 1e-4, false)
+    const sim = circuitSimRef.current
+    circuit?.onSyncReadings(
+      new Map(sim.readings),
+      new Map(sim.wireReadings),
+      sim.junctionNodes,
+      sim.telemetry.hasAc,
+      sim.time,
+    )
+    setCircuitTick((n) => n + 1)
+  }, [isCircuit, scene])
+
+  useEffect(() => {
+    if (!isCircuit || !circuit?.stepToken) return
+    if (!circuitSimRef.current) circuitSimRef.current = createCircuitState(scene.items)
+    const sim = circuitSimRef.current
+    const dt = 0.02 * circuitTimeScale(density)
+    stepCircuitSimulation(sim, scene.items, dt, true)
+    sim.flowOffset += 0.02
+    circuit.onSyncReadings(
+      new Map(sim.readings),
+      new Map(sim.wireReadings),
+      sim.junctionNodes,
+      sim.telemetry.hasAc,
+      sim.time,
+    )
+    setCircuitTick((n) => n + 1)
+  }, [isCircuit, circuit?.stepToken])
 
   useEffect(() => {
     if (!isGravity) return
@@ -446,8 +634,8 @@ export function Canvas({
           playing: warned.length === 0,
         },
       }
-      drawSimulation(context(base.current!), nextFrame)
-      drawElements(context(canvas.current!), nextFrame)
+      drawSimulation(context(base.current!, cfg.size, cfg.ratio), nextFrame)
+      drawElements(context(canvas.current!, cfg.size, cfg.ratio), nextFrame)
 
       if (removed.length > 0) {
         cfg.handleRemovedBodies(removed, cfg.scene.items, cfg.selection)
@@ -474,6 +662,102 @@ export function Canvas({
     return () => cancelAnimationFrame(raf)
   }, [playing])
 
+  const circuitLiveRef = useRef({
+    active,
+    view,
+    size,
+    ratio,
+    selection,
+    display,
+    t,
+    density,
+    showFlow,
+    hoverPin: hoverJunction ? undefined : hoverPin,
+    hoverJunctionKey: hoverJunction?.key,
+    selectedJunctionKey: circuit?.selectedJunctionKey ?? undefined,
+    wireDraft,
+    componentGhost,
+    onSyncReadings: circuit?.onSyncReadings,
+  })
+  circuitLiveRef.current = {
+    active,
+    view,
+    size,
+    ratio,
+    selection,
+    display,
+    t,
+    density,
+    showFlow,
+    hoverPin: hoverJunction ? undefined : hoverPin,
+    hoverJunctionKey: hoverJunction?.key,
+    selectedJunctionKey: circuit?.selectedJunctionKey ?? undefined,
+    wireDraft,
+    componentGhost,
+    onSyncReadings: circuit?.onSyncReadings,
+  }
+
+  useEffect(() => {
+    if (!circuitPlaying) return
+    let raf = 0
+    let lastTime = performance.now()
+    let lastSync = lastTime
+
+    function tick(now: number) {
+      const cfg = circuitLiveRef.current
+      const rawDt = Math.min(0.04, Math.max(0.001, (now - lastTime) / 1000))
+      lastTime = now
+      if (!circuitSimRef.current) {
+        circuitSimRef.current = createCircuitState(cfg.active.items)
+      }
+      const sim = circuitSimRef.current
+      const simDt = rawDt * circuitTimeScale(cfg.density)
+      stepCircuitSimulation(sim, cfg.active.items, simDt, true)
+      sim.flowOffset += rawDt
+
+      const nextProj = projection(cfg.size, cfg.view, 'circuit')
+      drawElements(context(canvas.current!, cfg.size, cfg.ratio), {
+        mode: 'circuit',
+        t: cfg.t,
+        scene: cfg.active,
+        view: nextProj,
+        selection: cfg.selection,
+        ...cfg.display,
+        circuit: {
+          readings: sim.readings,
+          wireReadings: sim.wireReadings,
+          junctions: sim.junctions,
+          junctionNodes: sim.junctionNodes,
+          wireCrossings: sim.wireCrossings,
+          flowOffset: sim.flowOffset,
+          showFlow: cfg.showFlow,
+          hasAc: sim.telemetry.hasAc,
+          hoverPin: cfg.hoverPin,
+          hoverJunctionKey: cfg.hoverJunctionKey,
+          selectedJunctionKey: cfg.selectedJunctionKey,
+          wireDraft: cfg.wireDraft,
+          componentGhost: cfg.componentGhost,
+        },
+      })
+
+      if (now - lastSync >= 80) {
+        lastSync = now
+        setCircuitTick((n) => n + 1)
+        cfg.onSyncReadings?.(
+          new Map(sim.readings),
+          new Map(sim.wireReadings),
+          sim.junctionNodes,
+          sim.telemetry.hasAc,
+          sim.time,
+        )
+      }
+      raf = requestAnimationFrame(tick)
+    }
+
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [circuitPlaying])
+
   useEffect(() => {
     const el = canvas.current!
     function wheel(e: WheelEvent) {
@@ -488,15 +772,19 @@ export function Canvas({
     return () => el.removeEventListener('wheel', wheel)
   }, [view, size, mode, change, drag])
 
-  function context(el: HTMLCanvasElement) {
-    const w = Math.round(size.width * ratio),
-      h = Math.round(size.height * ratio)
+  function context(
+    el: HTMLCanvasElement,
+    targetSize: { width: number; height: number } = size,
+    targetRatio = ratio,
+  ) {
+    const w = Math.round(targetSize.width * targetRatio),
+      h = Math.round(targetSize.height * targetRatio)
     if (el.width !== w || el.height !== h) {
       el.width = w
       el.height = h
     }
     const c = el.getContext('2d')!
-    c.setTransform(ratio, 0, 0, ratio, 0, 0)
+    c.setTransform(targetRatio, 0, 0, targetRatio, 0, 0)
     return c
   }
   // Handles and previews can change while a long integration is still in
@@ -548,10 +836,17 @@ export function Canvas({
     start,
     tool,
     showVectors,
+    showFlow,
     playing,
+    circuitPlaying,
     simTick,
+    circuitTick,
     massDefaults,
-    start || drag?.action === 'box' || (isGravity && tool === 'mass') ? cursor : null,
+    wireAnchor,
+    wireFlip,
+    circuit?.placeAngle,
+    circuit?.selectedJunctionKey,
+    start || drag?.action === 'box' || (isGravity && tool === 'mass') || isCircuit ? cursor : null,
   ])
 
   useImperativeHandle(canvasRef, () => ({
@@ -605,6 +900,22 @@ export function Canvas({
     })
   }
 
+  function commitCircuitWire(points: Point[]) {
+    const clean = simplifyPolyline(points)
+    if (clean.length < 2 || distance(clean[0], clean[clean.length - 1]) < 1) {
+      setWireAnchor(null)
+      return
+    }
+    const item = makeItem('circuitWire', clean[0], clean[clean.length - 1])
+    item.circuit = { wirePoints: clean.slice(1, -1) }
+    item.name = nextName(
+      t(...names.circuitWire),
+      scene.items.map((i) => ({ name: displayName(i, t) })),
+    )
+    setWireAnchor(null)
+    change(commit(doc, { ...scene, items: [...scene.items, item] }, [item.id]))
+  }
+
   function down(e: PointerEvent<HTMLCanvasElement>) {
     if (!e.isPrimary || drag) return
     const el = e.currentTarget
@@ -616,14 +927,83 @@ export function Canvas({
       el.setPointerCapture(e.pointerId)
       setDrag({ action, start: p, pixel, ids, pivot, center: view.center, pointer: e.pointerId })
     }
-    if (e.button === 2 && start) {
+    if (e.button === 2 && (start || wireAnchor)) {
       setStart(undefined)
       setDrag(undefined)
+      setWireAnchor(null)
       return
     }
     if (e.button !== 0 || tool === 'pan') {
       begin('pan')
       return
+    }
+
+    // Circuit-specific Multisim wiring & placement interactions
+    if (isCircuit) {
+      if (wireAnchor) {
+        const pinHit = findNearestPin(liveScene, p, proj.unit)
+        const wireHit = !pinHit ? findNearestWirePoint(liveScene, p, proj.unit) : undefined
+        const target = pinHit ? pinHit.pin.world : wireHit ? wireHit.point : snapCircuit(p)
+        const last = wireAnchor[wireAnchor.length - 1]
+        const nextPts = simplifyPolyline([
+          ...wireAnchor,
+          ...orthogonalRoute(last, target, wireFlip),
+          target,
+        ])
+        if (pinHit || wireHit) {
+          commitCircuitWire(nextPts)
+        } else {
+          setWireAnchor(nextPts)
+        }
+        return
+      }
+      if (tool === 'circuitWire') {
+        const pinHit = findNearestPin(liveScene, p, proj.unit)
+        const wireHit = !pinHit ? findNearestWirePoint(liveScene, p, proj.unit) : undefined
+        const anchorPt = pinHit ? pinHit.pin.world : wireHit ? wireHit.point : snapCircuit(p)
+        setWireAnchor([anchorPt])
+        return
+      }
+      if (placing && isCircuitComponent(kindOf(tool))) {
+        const snapped = snapCircuit(p)
+        const item = toolItem(tool, snapped, snapped)
+        item.angle = circuit?.placeAngle ?? 0
+        item.name = nextName(
+          t(...names[tool]),
+          scene.items.map((i) => ({ name: displayName(i, t) })),
+        )
+        change({
+          ...commit(doc, { ...scene, items: [...scene.items, item] }, [item.id]),
+          tool: 'select',
+        })
+        return
+      }
+      if (tool === 'select') {
+        // Check rheostat wiper knob hit first so users can drag wipers live!
+        for (const it of [...liveScene.items].reverse()) {
+          if (it.kind === 'rheostat' && distance(rheostatWiperWorld(it), p) * proj.unit < 14) {
+            circuit?.onSelectJunction(null)
+            change({ selection: [it.id] })
+            begin('wiper', [it.id], it.a)
+            return
+          }
+        }
+        // Clicking a solid wire junction dot opens its KCL inflow/outflow view!
+        const junctionHit = findNearestJunction(p)
+        if (junctionHit) {
+          circuit?.onSelectJunction(junctionHit.key)
+          change({ selection: [] })
+          return
+        }
+        // Multisim behavior: clicking any terminal pin immediately starts a wire!
+        const pinHit = findNearestPin(liveScene, p, proj.unit)
+        if (pinHit) {
+          circuit?.onSelectJunction(null)
+          setWireAnchor([pinHit.pin.world])
+          return
+        }
+      }
+      circuit?.onSelectJunction(null)
     }
     if (placing) {
       if (isGravity && tool === 'mass') {
@@ -668,6 +1048,7 @@ export function Canvas({
       return
     }
     if (
+      !isCircuit &&
       tool === 'select' &&
       item &&
       canRotate(item.kind) &&
@@ -727,11 +1108,27 @@ export function Canvas({
           center: sub(drag.center, point(shift.x / proj.unit, (shift.y * proj.sign) / proj.unit)),
         },
       })
-    } else if (drag.action === 'move' || drag.action === 'rotate' || drag.action === 'velocity') {
+    } else if (
+      drag.action === 'move' ||
+      drag.action === 'rotate' ||
+      drag.action === 'velocity' ||
+      drag.action === 'wiper'
+    ) {
       setDraft(moved(drag, p))
     }
   }
   function moved(d: Drag, p: Point) {
+    if (d.action === 'wiper') {
+      const target = liveScene.items.find((i) => i.id === d.ids[0])
+      if (!target) return liveScene
+      const wiper = wiperFromWorld(target, p)
+      return {
+        ...liveScene,
+        items: liveScene.items.map((i) =>
+          i.id === d.ids[0] ? { ...i, circuit: { ...i.circuit, wiper } } : i,
+        ),
+      }
+    }
     if (d.action === 'velocity') {
       const snappedZero = distance(p, d.pivot) * proj.unit < 8
       const vel = snappedZero ? point(0, 0) : velocityFromTip(d.pivot, p)
@@ -741,7 +1138,11 @@ export function Canvas({
       }
     }
     if (distance(d.start, p) * proj.unit < 1) return liveScene
-    if (d.action === 'move') return transform(liveScene, d.ids, d.pivot, sub(p, d.start))
+    if (d.action === 'move') {
+      return isCircuit
+        ? moveCircuitSelection(liveScene, d.ids, sub(p, d.start))
+        : transform(liveScene, d.ids, d.pivot, sub(p, d.start))
+    }
     const degrees = angle(d.pivot, p) - angle(d.pivot, d.start)
     return transform(liveScene, d.ids, d.pivot, point(0, 0), degrees)
   }
@@ -756,7 +1157,12 @@ export function Canvas({
       }
       return
     }
-    if (drag.action === 'move' || drag.action === 'rotate' || drag.action === 'velocity') {
+    if (
+      drag.action === 'move' ||
+      drag.action === 'rotate' ||
+      drag.action === 'velocity' ||
+      drag.action === 'wiper'
+    ) {
       const next = moved(drag, p)
       if (next !== liveScene) {
         if (isGravity) {
@@ -786,6 +1192,29 @@ export function Canvas({
     setDrag(undefined)
   }
 
+  function doubleClick(e: React.MouseEvent<HTMLCanvasElement>) {
+    if (!isCircuit) return
+    const r = e.currentTarget.getBoundingClientRect()
+    const p = proj.world(point(e.clientX - r.left, e.clientY - r.top))
+    if (wireAnchor && wireAnchor.length >= 2) {
+      commitCircuitWire(wireAnchor)
+      return
+    }
+    const target = hit(liveScene, p, proj.unit)
+    if (target) {
+      const toggled = toggleSwitchItem(liveScene, target.id)
+      if (toggled) {
+        change(commit(doc, toggled, [target.id]))
+      }
+    }
+  }
+
+  const circuitTelemetry = isCircuit ? circuitSim?.telemetry : undefined
+  const scopeItem = isCircuit
+    ? (active.items.find((i) => i.id === selection[0] && isCircuitComponent(i.kind)) ??
+      active.items.find((i) => isCircuitComponent(i.kind) && i.kind !== 'ground'))
+    : undefined
+
   const center = point(size.width / 2, size.height / 2)
   const step = gridInterval(proj.unit)
   const ready = !pending && !result?.error
@@ -798,11 +1227,26 @@ export function Canvas({
         aria-label={t(...names[mode])}
         data-ready={ready}
         className={
-          drag?.action === 'pan' ? 'grabbing' : tool === 'pan' ? 'pan' : placing ? 'place' : tool
+          drag?.action === 'pan'
+            ? 'grabbing'
+            : tool === 'pan'
+              ? 'pan'
+              : hoverJunction
+                ? 'pointer'
+                : placing || wireAnchor || hoverPin
+                  ? 'place'
+                  : tool
         }
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={up}
+        onDoubleClick={doubleClick}
+        onKeyDown={(e) => {
+          if (isCircuit && wireAnchor && (e.key === 'Tab' || e.key.toLowerCase() === 'f')) {
+            e.preventDefault()
+            setWireFlip((v) => !v)
+          }
+        }}
         onPointerCancel={() => {
           setDraft(undefined)
           setDrag(undefined)
@@ -835,6 +1279,24 @@ export function Canvas({
               onClick={() => setShowVectors((v) => !v)}
             >
               <ArrowUpRight />
+            </Button>
+          </>
+        )}
+        {isCircuit && (
+          <>
+            <Button
+              label={t('电流流向动画', 'Current flow')}
+              aria-pressed={showFlow}
+              onClick={() => setShowFlow((v) => !v)}
+            >
+              <Waves />
+            </Button>
+            <Button
+              label={t('实时示波器', 'Oscilloscope')}
+              aria-pressed={showScope}
+              onClick={() => setShowScope((v) => !v)}
+            >
+              <Activity />
             </Button>
           </>
         )}
@@ -990,6 +1452,16 @@ export function Canvas({
           )}
         </div>
       )}
+      {isCircuit && showScope && circuitSim && (
+        <CircuitScope
+          item={scopeItem}
+          samples={scopeItem ? (circuitSim.history.get(scopeItem.id) ?? []) : []}
+          reading={scopeItem ? circuitSim.readings.get(scopeItem.id) : undefined}
+          dark={display.dark}
+          t={t}
+          onClose={() => setShowScope(false)}
+        />
+      )}
       <div className="scale" style={{ width: step * proj.unit }}>
         {step} mm
       </div>
@@ -1024,7 +1496,19 @@ export function Canvas({
         <span>
           <i
             className={
-              isGravity ? (playing ? 'running' : 'ready') : ready && !result?.capped ? 'ready' : ''
+              isGravity
+                ? playing
+                  ? 'running'
+                  : 'ready'
+                : isCircuit
+                  ? circuitTelemetry?.shortCircuit
+                    ? 'warn'
+                    : circuitPlaying
+                      ? 'running'
+                      : 'ready'
+                  : ready && !result?.capped
+                    ? 'ready'
+                    : ''
             }
           />
           {isGravity
@@ -1033,17 +1517,34 @@ export function Canvas({
               : telemetry && telemetry.time > 0
                 ? t('已暂停', 'Paused')
                 : t('模拟就绪', 'Ready')
-            : result?.error
-              ? t('模拟中断', 'Stopped')
-              : pending
-                ? t('计算中', 'Calculating')
-                : result?.capped
-                  ? t('已达光路上限，请降低密度', 'Ray limit reached. Reduce density.')
-                  : t('模拟就绪', 'Ready')}
+            : isCircuit
+              ? circuitTelemetry?.shortCircuit
+                ? t('检测到电源短路！', 'Short circuit!')
+                : circuitPlaying
+                  ? t('电路实时仿真中', 'Simulating')
+                  : t('仿真已暂停', 'Paused')
+              : result?.error
+                ? t('模拟中断', 'Stopped')
+                : pending
+                  ? t('计算中', 'Calculating')
+                  : result?.capped
+                    ? t('已达光路上限，请降低密度', 'Ray limit reached. Reduce density.')
+                    : t('模拟就绪', 'Ready')}
         </span>
-        <span>
-          {active.items.length} {isGravity ? t('个质点', 'bodies') : t('个元件', 'elements')}
-        </span>
+        {isCircuit && circuitTelemetry ? (
+          <>
+            <span>
+              {circuitTelemetry.componentCount} {t('个元件', 'parts')} ·{' '}
+              {circuitTelemetry.wireCount} {t('根导线', 'wires')} · {circuitTelemetry.nodeCount}{' '}
+              {t('个节点', 'nodes')}
+            </span>
+            <span className="telemetry">t = {formatTime(circuitTelemetry.time)}</span>
+          </>
+        ) : (
+          <span>
+            {active.items.length} {isGravity ? t('个质点', 'bodies') : t('个元件', 'elements')}
+          </span>
+        )}
         {mode === 'optical' && result && (
           <span>
             {result.data.length / 6} {t('条光线段', 'segments')}

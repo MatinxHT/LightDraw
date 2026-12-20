@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { license, version } from '../../package.json'
+import { license } from '../../package.json'
 import { shortcut } from '../browser'
 import type { T } from '../i18n/catalog'
+import { version } from '../version'
 
 export function About({ t }: { t: T }) {
   return (

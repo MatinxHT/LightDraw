@@ -1,7 +1,28 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-export const modes = ['optical', 'electromagnetic', 'gravitational'] as const
-// The order is the numeric ABI in engine/src/lib.rs.
+export const modes = ['optical', 'electromagnetic', 'gravitational', 'circuit'] as const
+// The order of the first 24 kinds is the numeric ABI in engine/src/lib.rs.
+export const circuitKinds = [
+  'circuitWire',
+  'dcSource',
+  'acSource',
+  'ground',
+  'resistor',
+  'rheostat',
+  'bulb',
+  'thermistor',
+  'switchSpst',
+  'switchSpdt',
+  'capacitor',
+  'inductor',
+  'diode',
+  'bridgeRectifier',
+  'transformer',
+  'galvanometer',
+  'ammeter',
+  'voltmeter',
+] as const
+export type CircuitKind = (typeof circuitKinds)[number]
 export const kinds = [
   'pointSource',
   'beam',
@@ -27,6 +48,7 @@ export const kinds = [
   'circleBlocker',
   'transmissionGrating',
   'mass',
+  ...circuitKinds,
 ] as const
 export type Mode = (typeof modes)[number]
 
@@ -34,7 +56,31 @@ export const densitySettings = {
   optical: { min: 1, max: 1000, initial: 17 },
   electromagnetic: { min: 8, max: 96, initial: 24 },
   gravitational: { min: 10, max: 300, initial: 100 },
+  circuit: { min: 1, max: 100, initial: 65 },
 } as const satisfies Record<Mode, { min: number; max: number; initial: number }>
+
+export type CircuitData = {
+  emf?: number
+  internalResistance?: number
+  frequency?: number
+  phase?: number
+  resistance?: number
+  wiper?: number
+  ratedPower?: number
+  temperature?: number
+  beta?: number
+  closed?: boolean
+  throwIndex?: 0 | 1
+  capacitance?: number
+  initialVoltage?: number
+  inductance?: number
+  forwardVoltage?: number
+  primaryTurns?: number
+  secondaryTurns?: number
+  fullScaleCurrent?: number
+  centerZero?: boolean
+  wirePoints?: Point[]
+}
 
 export type Kind = (typeof kinds)[number]
 export type Tool = Kind | 'whitePoint' | 'whiteBeam' | 'select' | 'pan' | 'delete'
@@ -66,9 +112,62 @@ export type Item = Named & {
   mass: number
   vx: number
   vy: number
+  circuit?: CircuitData
 }
 export type Group = { id: string; name: string; memberIds: string[]; primaryMemberId: string }
 export type Scene = Named & { items: Item[]; groups: Group[] }
+
+const circuitKindSet = new Set<string>(circuitKinds)
+export const CIRCUIT_GRID = 20
+export const snapCircuit = (p: Point): Point =>
+  point(
+    Math.round(p.x / CIRCUIT_GRID) * CIRCUIT_GRID,
+    Math.round(p.y / CIRCUIT_GRID) * CIRCUIT_GRID,
+  )
+export const isCircuitKind = (k: Kind): k is CircuitKind => circuitKindSet.has(k)
+export const isCircuitWire = (k: Kind) => k === 'circuitWire'
+export const isCircuitComponent = (k: Kind) => isCircuitKind(k) && k !== 'circuitWire'
+
+export function defaultCircuitData(kind: CircuitKind): CircuitData {
+  switch (kind) {
+    case 'circuitWire':
+      return { wirePoints: [] }
+    case 'dcSource':
+      return { emf: 6, internalResistance: 1 }
+    case 'acSource':
+      return { emf: 12, internalResistance: 0.2, frequency: 2, phase: 0 }
+    case 'ground':
+      return {}
+    case 'resistor':
+      return { resistance: 10 }
+    case 'rheostat':
+      return { resistance: 50, wiper: 0.5 }
+    case 'bulb':
+      return { resistance: 10, ratedPower: 2 }
+    case 'thermistor':
+      return { resistance: 100, temperature: 25, beta: 3500 }
+    case 'switchSpst':
+      return { closed: true }
+    case 'switchSpdt':
+      return { throwIndex: 0 }
+    case 'capacitor':
+      return { capacitance: 500, initialVoltage: 0 }
+    case 'inductor':
+      return { inductance: 500, resistance: 0.5 }
+    case 'diode':
+      return { forwardVoltage: 0.7, resistance: 0.5 }
+    case 'bridgeRectifier':
+      return { forwardVoltage: 0.7, resistance: 0.5 }
+    case 'transformer':
+      return { primaryTurns: 200, secondaryTurns: 100 }
+    case 'galvanometer':
+      return { fullScaleCurrent: 1, resistance: 100, centerZero: false }
+    case 'ammeter':
+      return { resistance: 0.01 }
+    case 'voltmeter':
+      return { resistance: 1e7 }
+  }
+}
 
 export const point = (x: number, y: number): Point => ({ x, y })
 export const add = (p: Point, q: Point) => point(p.x + q.x, p.y + q.y)
@@ -86,16 +185,26 @@ export const isGlass = (k: Kind) => k === 'circleGlass' || k === 'prism' || k ==
 export const isDisk = (k: Kind) => k === 'circleGlass' || k === 'circleBlocker'
 export const isMass = (k: Kind) => k === 'mass'
 export const hasRadius = (k: Kind) => isDisk(k) || k === 'prism' || isLoop(k) || isMass(k)
-export const isPoint = (k: Kind) => k === 'pointSource' || k === 'charge' || k === 'verticalWire'
+export const isPoint = (k: Kind) =>
+  k === 'pointSource' || k === 'charge' || k === 'verticalWire' || isCircuitComponent(k)
 export const isSource = (k: Kind) => k === 'pointSource' || k === 'beam'
-export const isLine = (k: Kind) => !isPoint(k) && !isArc(k) && !hasRadius(k)
+export const isLine = (k: Kind) => !isPoint(k) && !isArc(k) && !hasRadius(k) && !isCircuitWire(k)
 export const canRotate = (k: Kind) =>
-  k !== 'charge' && k !== 'verticalWire' && k !== 'loop' && !isDisk(k) && !isMass(k)
-export const origin = (i: Item) => (isLine(i.kind) ? scale(add(i.a, i.b), 0.5) : i.a)
+  k !== 'charge' &&
+  k !== 'verticalWire' &&
+  k !== 'loop' &&
+  !isDisk(k) &&
+  !isMass(k) &&
+  !isCircuitWire(k)
+export const origin = (i: Item) =>
+  isLine(i.kind) || isCircuitWire(i.kind) ? scale(add(i.a, i.b), 0.5) : i.a
 export const orientation = (i: Item) =>
   isLine(i.kind) || isArc(i.kind) ? angle(i.a, i.b) : i.angle
 export const handle = (i: Item) =>
-  add(origin(i), polar(orientation(i) + (isLine(i.kind) ? 90 : 0), 100))
+  add(
+    origin(i),
+    polar(orientation(i) + (isLine(i.kind) ? 90 : 0), isCircuitComponent(i.kind) ? 62 : 100),
+  )
 
 // crypto.randomUUID is only exposed on secure origins. Keep LAN previews usable.
 export function uuid(): string {
@@ -111,12 +220,12 @@ export function uuid(): string {
 
 export function makeItem(kind: Kind, a: Point, b: Point = a): Item {
   const length = distance(a, b)
-  return {
+  const item: Item = {
     id: uuid(),
     name: '',
     kind,
     a,
-    b: isDisk(kind) || kind === 'prism' || isMass(kind) ? a : b,
+    b: isDisk(kind) || kind === 'prism' || isMass(kind) || isCircuitComponent(kind) ? a : b,
     angle:
       kind === 'beam'
         ? angle(a, b) + 90
@@ -144,6 +253,8 @@ export function makeItem(kind: Kind, a: Point, b: Point = a): Item {
     vx: 0,
     vy: 0,
   }
+  if (isCircuitKind(kind)) item.circuit = defaultCircuitData(kind)
+  return item
 }
 
 type Placement = Exclude<Tool, 'select' | 'pan' | 'delete'>
@@ -195,9 +306,20 @@ export function transform(
             a: move(i.a),
             b: move(i.b),
             angle:
-              isSource(i.kind) || i.kind === 'verticalLoop' || i.kind === 'prism'
-                ? (i.angle + rotation) % 360
+              isSource(i.kind) ||
+              i.kind === 'verticalLoop' ||
+              i.kind === 'prism' ||
+              isCircuitComponent(i.kind)
+                ? (((i.angle + rotation) % 360) + 360) % 360
                 : i.angle,
+            ...(i.kind === 'circuitWire' && i.circuit?.wirePoints?.length
+              ? {
+                  circuit: {
+                    ...i.circuit,
+                    wirePoints: i.circuit.wirePoints.map((wp) => move(wp)),
+                  },
+                }
+              : {}),
             ...(rotation && isMass(i.kind)
               ? (() => {
                   const { x: c, y: s } = polar(rotation, 1)

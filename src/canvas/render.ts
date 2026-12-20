@@ -26,6 +26,7 @@ import {
   velocityTip,
   type GravityBody,
 } from '../simulation/gravity'
+import { drawCircuitElements, drawCircuitGridOverlay, type CircuitVisual } from './circuitRender'
 import {
   arcAngles,
   bounds,
@@ -35,6 +36,8 @@ import {
   primary,
   type Projection,
 } from './geometry'
+
+export type { CircuitVisual }
 
 type Context = CanvasRenderingContext2D
 type Preview = {
@@ -62,6 +65,7 @@ type Frame = Display & {
   data?: Float64Array
   preview?: Preview
   gravity?: GravityVisual
+  circuit?: CircuitVisual
 }
 
 function line(c: Context, a: Point, b: Point) {
@@ -694,6 +698,8 @@ export function drawSimulation(c: Context, frame: Frame) {
   else if (mode === 'gravitational') {
     drawGravityField(c, frame)
     drawGravityPaths(c, frame)
+  } else if (mode === 'circuit') {
+    if (frame.grid) drawCircuitGridOverlay(c, view, dark)
   } else fields(c, frame)
   c.restore()
 }
@@ -703,6 +709,20 @@ export function drawElements(c: Context, frame: Frame, clear = true) {
   const { width, height, screen } = view
   c.save()
   if (clear) c.clearRect(0, 0, width, height)
+  if (frame.mode === 'circuit') {
+    drawCircuitElements(c, scene, view, selection, dark, frame.t, frame.labels, frame.circuit)
+    if (preview?.box) {
+      const [a, b] = preview.box.map(screen)
+      const accent = dark ? '#79b3ff' : '#2668ce'
+      c.fillStyle = '#418eff28'
+      c.strokeStyle = accent
+      c.lineWidth = 1
+      c.fillRect(a.x, a.y, b.x - a.x, b.y - a.y)
+      c.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y)
+    }
+    c.restore()
+    return
+  }
   const selected = new Set(selection)
   for (const i of scene.items) if (isGlass(i.kind)) element(c, i, frame, selected.has(i.id))
   for (const i of scene.items) if (!isGlass(i.kind)) element(c, i, frame, selected.has(i.id))

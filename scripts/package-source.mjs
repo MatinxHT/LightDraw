@@ -15,6 +15,7 @@ function sources(root, pattern) {
 
 const files = [
   'LICENSE',
+  'VERSION',
   'README.md',
   'README.en.md',
   'CHANGELOG.md',
